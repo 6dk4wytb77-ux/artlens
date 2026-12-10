@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="作品示意圖">
+  <rect width="640" height="420" fill="#c0ccba"/>
+  <path d="M0 168h640v252H0z" fill="#6c866d"/>
+  <path d="M0 238c102-27 206-21 311 0 116 24 219 16 329-3v45c-116 24-222 23-339-1-105-21-196-25-301-3z" fill="#819878"/>
+  <ellipse cx="320" cy="229" rx="112" ry="30" fill="#9bad86"/>
+  <path d="M223 214c34-58 152-70 194-8-59-20-125-20-194 8z" fill="#e1d19b"/>
+  <path d="M0 320h640M0 365h640" stroke="#d4d2b0" stroke-width="3" opacity=".65"/>
+</svg>

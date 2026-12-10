@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="作品示意圖">
+  <rect width="640" height="420" fill="#203b5d"/>
+  <circle cx="474" cy="108" r="61" fill="#efce75"/>
+  <circle cx="118" cy="112" r="5" fill="#f8dc8d"/><circle cx="236" cy="78" r="4" fill="#f8dc8d"/>
+  <circle cx="350" cy="151" r="5" fill="#f8dc8d"/><circle cx="554" cy="196" r="4" fill="#f8dc8d"/>
+  <path d="M0 291c104-58 202-48 291-17 99 35 212 30 349-30v176H0z" fill="#d6ad63"/>
+  <path d="M0 346c139-38 222 10 337 2 104-8 201-28 303-26v98H0z" fill="#294644"/>
+  <path d="M68 420V235l22-39 22 39v185M76 269h29M76 293h29M76 317h29" fill="#273c38"/>
+</svg>

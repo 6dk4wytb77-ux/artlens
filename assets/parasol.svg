@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="作品示意圖">
+  <rect width="640" height="420" fill="#a9c6be"/>
+  <circle cx="465" cy="96" r="63" fill="#edc978"/>
+  <path d="M0 258c92-54 186-55 279-24 109 36 219 29 361-21v207H0z" fill="#788a6c"/>
+  <path d="M0 303c130-44 227 19 351 9 94-7 183-52 289-46v154H0z" fill="#4c604b"/>
+  <path d="M0 270c83-24 151-31 222-11-72 17-143 38-222 66z" fill="#e4c58c"/>
+  <ellipse cx="307" cy="285" rx="43" ry="91" fill="#72584a"/>
+  <circle cx="307" cy="177" r="25" fill="#d89e78"/>
+  <path d="M282 188c8-15 42-21 53 2l13 38h-75z" fill="#5b614f"/>
+</svg>
