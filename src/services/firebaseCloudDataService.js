@@ -114,6 +114,22 @@ export function createFirebaseCloudDataService() {
     const collectionPath = (uid, name) => collection(db, `users/${uid}/${name}`);
     const documentRef = (uid, name, id) => doc(db, `users/${uid}/${name}/${id}`);
 
+    function firestoreContext(action, name, id, error) {
+      const path = id ? `${name}/${id}` : name;
+      const code = error?.code ? ` (${error.code})` : "";
+      return new Error(`${action}雲端資料「${path}」失敗${code}：${error?.message || "Firestore 權限或網路錯誤。"}`, { cause: error });
+    }
+
+    async function readDocument(uid, name, id) {
+      try { return await getDoc(documentRef(uid, name, id)); }
+      catch (error) { throw firestoreContext("讀取", name, id, error); }
+    }
+
+    async function deleteDocument(uid, name, id) {
+      try { await deleteDoc(documentRef(uid, name, id)); }
+      catch (error) { throw firestoreContext("刪除", name, id, error); }
+    }
+
     function normalizeListRecord(data, id) {
       return { ...data, id: data.id || id, createdAt: toIso(data.createdAt), updatedAt: toIso(data.updatedAt) };
     }
@@ -121,7 +137,9 @@ export function createFirebaseCloudDataService() {
     async function listCloud(uid, name, orderField, descending = false) {
       // The gstatic pipeline bundle in the deployed browser does not expose field();
       // use the standard SDK collection query so account sync does not depend on that API.
-      const snapshot = await getDocs(collectionPath(uid, name));
+      let snapshot;
+      try { snapshot = await getDocs(collectionPath(uid, name)); }
+      catch (error) { throw firestoreContext("讀取清單", name, "", error); }
       const records = snapshot.docs.map((item) => normalizeListRecord(item.data(), item.id));
       records.sort((left, right) => {
         let a = String(left[orderField] || "");
@@ -138,7 +156,7 @@ export function createFirebaseCloudDataService() {
 
     async function getCloud(uid, name, id) {
       if (!isSafeId(id)) return null;
-      return asRecord(await getDoc(documentRef(uid, name, id)));
+      return asRecord(await readDocument(uid, name, id));
     }
 
     async function writeCloud(uid, name, id, data, previous) {
@@ -150,7 +168,8 @@ export function createFirebaseCloudDataService() {
         createdAt: previous?.createdAt || Timestamp.fromDate(timestampDate(data.createdAt)),
         updatedAt: serverTimestamp()
       };
-      await setDoc(documentRef(uid, name, id), record);
+      try { await setDoc(documentRef(uid, name, id), record); }
+      catch (error) { throw firestoreContext("儲存", name, id, error); }
       return { ...record, createdAt: toIso(record.createdAt), updatedAt: new Date().toISOString() };
     }
 
@@ -181,17 +200,15 @@ export function createFirebaseCloudDataService() {
         const id = artwork.id || makeId("art");
         if (!isSafeId(id)) throw new Error("作品識別碼格式錯誤。");
         const local = await localRepositories.artworkRepository.save(uid, { ...artwork, id }, imageBlob);
-        const reference = documentRef(uid, "artworks", id);
-        const oldSnapshot = await getDoc(reference);
+        const oldSnapshot = await readDocument(uid, "artworks", id);
         const previous = oldSnapshot.exists() ? oldSnapshot.data() : null;
         const saved = await writeCloud(uid, "artworks", id, cleanArtwork(uid, local), previous);
         return { ...saved, imageKey: local.imageKey || "", imagePath: "", imageUrl: local.imageUrl || "" };
       },
       async remove(uid, id) {
-        const reference = documentRef(uid, "artworks", id);
-        const snapshot = await getDoc(reference);
+        const snapshot = await readDocument(uid, "artworks", id);
         if (!snapshot.exists()) return false;
-        await deleteDoc(reference);
+        await deleteDocument(uid, "artworks", id);
         await localRepositories.artworkRepository.remove(uid, id);
         return true;
       },
@@ -209,17 +226,15 @@ export function createFirebaseCloudDataService() {
         const id = exhibition.id || makeId("exh");
         if (!isSafeId(id)) throw new Error("展覽識別碼格式錯誤。");
         const local = await localRepositories.exhibitionRepository.save(uid, { ...exhibition, id }, photoBlobs);
-        const reference = documentRef(uid, "exhibitions", id);
-        const oldSnapshot = await getDoc(reference);
+        const oldSnapshot = await readDocument(uid, "exhibitions", id);
         const previous = oldSnapshot.exists() ? oldSnapshot.data() : null;
         const saved = await writeCloud(uid, "exhibitions", id, cleanExhibition(uid, local), previous);
         return { ...saved, photos: local.photos || [] };
       },
       async remove(uid, id) {
-        const reference = documentRef(uid, "exhibitions", id);
-        const snapshot = await getDoc(reference);
+        const snapshot = await readDocument(uid, "exhibitions", id);
         if (!snapshot.exists()) return false;
-        await deleteDoc(reference);
+        await deleteDocument(uid, "exhibitions", id);
         await localRepositories.exhibitionRepository.remove(uid, id);
         return true;
       },
@@ -231,16 +246,14 @@ export function createFirebaseCloudDataService() {
       get(uid, id) { return getCloud(uid, "collections", id); },
       async save(uid, item) {
         const id = item.id || makeId("theme");
-        const reference = documentRef(uid, "collections", id);
-        const snapshot = await getDoc(reference);
+        const snapshot = await readDocument(uid, "collections", id);
         const previous = snapshot.exists() ? snapshot.data() : null;
         return writeCloud(uid, "collections", id, cleanCollection(uid, { ...item, id }), previous);
       },
       async remove(uid, id) {
-        const reference = documentRef(uid, "collections", id);
-        const snapshot = await getDoc(reference);
+        const snapshot = await readDocument(uid, "collections", id);
         if (!snapshot.exists()) return false;
-        await deleteDoc(reference);
+        await deleteDocument(uid, "collections", id);
         return true;
       }
     };
@@ -252,16 +265,14 @@ export function createFirebaseCloudDataService() {
       get(uid, id) { return getCloud(uid, "plannedExhibitions", id); },
       async save(uid, item) {
         const id = item.id || makeId("plan");
-        const reference = documentRef(uid, "plannedExhibitions", id);
-        const snapshot = await getDoc(reference);
+        const snapshot = await readDocument(uid, "plannedExhibitions", id);
         const previous = snapshot.exists() ? snapshot.data() : null;
         return writeCloud(uid, "plannedExhibitions", id, cleanPlan(uid, { ...item, id }), previous);
       },
       async remove(uid, id) {
-        const reference = documentRef(uid, "plannedExhibitions", id);
-        const snapshot = await getDoc(reference);
+        const snapshot = await readDocument(uid, "plannedExhibitions", id);
         if (!snapshot.exists()) return false;
-        await deleteDoc(reference);
+        await deleteDocument(uid, "plannedExhibitions", id);
         return true;
       }
     };
