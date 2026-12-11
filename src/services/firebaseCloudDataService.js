@@ -112,20 +112,42 @@ export function createFirebaseCloudDataService() {
 
   function createRepositories(bundle, localRepositories) {
     const { db, firestore, pipelines } = bundle;
-    const { collection, deleteDoc, doc, getDoc, serverTimestamp, setDoc, Timestamp } = firestore;
+    const { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp } = firestore;
     const collectionPath = (uid, name) => collection(db, `users/${uid}/${name}`);
     const documentRef = (uid, name, id) => doc(db, `users/${uid}/${name}/${id}`);
 
+    function normalizeListRecord(data, id) {
+      return { ...data, id: data.id || id, createdAt: toIso(data.createdAt), updatedAt: toIso(data.updatedAt) };
+    }
+
     async function listCloud(uid, name, orderField, descending = false) {
-      const order = descending
-        ? pipelines.field(orderField).descending()
-        : pipelines.field(orderField).ascending();
-      const snapshot = await pipelines.execute(db.pipeline().collection(`users/${uid}/${name}`).sort(order));
-      const results = Array.isArray(snapshot) ? snapshot : snapshot.results;
-      return results.map((item) => {
-        const data = item.data();
-        return { ...data, id: data.id || item.id, createdAt: toIso(data.createdAt), updatedAt: toIso(data.updatedAt) };
-      });
+      try {
+        const order = descending
+          ? pipelines.field(orderField).descending()
+          : pipelines.field(orderField).ascending();
+        const snapshot = await pipelines.execute(db.pipeline().collection(`users/${uid}/${name}`).sort(order));
+        const results = Array.isArray(snapshot) ? snapshot : snapshot.results;
+        return results.map((item) => normalizeListRecord(item.data(), item.id));
+      } catch (pipelineError) {
+        // Keep data access working in browsers/projects where Enterprise pipelines are unavailable.
+        try {
+          const snapshot = await getDocs(collectionPath(uid, name));
+          const records = snapshot.docs.map((item) => normalizeListRecord(item.data(), item.id));
+          records.sort((left, right) => {
+            let a = String(left[orderField] || "");
+            let b = String(right[orderField] || "");
+            if (orderField === "targetDate") {
+              a ||= "9999-99-99";
+              b ||= "9999-99-99";
+            }
+            const compared = a.localeCompare(b, orderField === "title" ? "zh-Hant" : "en");
+            return (descending ? -compared : compared) || String(left.id).localeCompare(String(right.id));
+          });
+          return records;
+        } catch (fallbackError) {
+          throw fallbackError || pipelineError;
+        }
+      }
     }
 
     async function getCloud(uid, name, id) {
