@@ -4,6 +4,7 @@ import { createArtworkRepository } from "./services/localArtworkRepository.js";
 import { createExhibitionRepository } from "./services/localExhibitionRepository.js";
 import { createCollectionRepository } from "./services/localCollectionRepository.js";
 import { createPlannedExhibitionRepository } from "./services/localPlannedExhibitionRepository.js";
+import { createFirebaseCloudDataService } from "./services/firebaseCloudDataService.js";
 import { createFirebaseAuthService, getGoogleAuthErrorMessage } from "./services/firebaseAuthService.js";
 import { askArtworkAssistant, isArtworkAssistantConfigured } from "./services/firebaseArtworkAssistant.js";
 import { renderApp } from "./ui/templates.js";
@@ -22,6 +23,7 @@ export class ArtLensApp {
     exhibitionRepository = createExhibitionRepository(),
     collectionRepository = createCollectionRepository(),
     plannedExhibitionRepository = createPlannedExhibitionRepository(),
+    cloudDataService = createFirebaseCloudDataService(),
     assistant = askArtworkAssistant
   } = {}) {
     this.root = root;
@@ -30,6 +32,8 @@ export class ArtLensApp {
     this.exhibitionRepository = exhibitionRepository;
     this.collectionRepository = collectionRepository;
     this.plannedExhibitionRepository = plannedExhibitionRepository;
+    this.localRepositories = { artworkRepository, exhibitionRepository, collectionRepository, plannedExhibitionRepository };
+    this.cloudDataService = cloudDataService;
     this.assistant = assistant;
     this.state = {
       user: null,
@@ -37,6 +41,8 @@ export class ArtLensApp {
       loginBusy: false,
       loginError: "",
       firebaseStatus: null,
+      cloudSyncError: "",
+      cloudSyncState: "local",
       allArtworks: [],
       recentArtworks: [],
       filteredArtworks: [],
@@ -90,8 +96,8 @@ export class ArtLensApp {
       this.state.loginError = "無法初始化 Firebase Authentication。請確認網路連線後重新載入。";
     }
     if (this.state.user) {
-      await this.refreshWorkspace();
       this.state.view = "home";
+      await this.activateCloudSync(this.state.user);
     }
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
@@ -121,7 +127,7 @@ export class ArtLensApp {
     this.state.loginError = "";
     if (user) {
       this.state.view = "home";
-      await this.refreshWorkspace();
+      await this.activateCloudSync(user);
     } else {
       this.clearPendingImage();
       this.clearPendingExhibitionFiles();
@@ -135,8 +141,46 @@ export class ArtLensApp {
       this.state.collections = [];
       this.state.plannedExhibitions = [];
       this.state.assistantMessages = [];
+      this.state.cloudSyncState = "local";
+      this.state.cloudSyncError = "";
     }
     this.render();
+  }
+
+  async activateCloudSync(user) {
+    if (this.cloudActivationPromise && this.cloudActivationUid === user.uid) return this.cloudActivationPromise;
+    this.cloudActivationUid = user.uid;
+    this.cloudActivationPromise = this.performCloudSync(user).finally(() => {
+      if (this.cloudActivationUid === user.uid) {
+        this.cloudActivationPromise = null;
+        this.cloudActivationUid = "";
+      }
+    });
+    return this.cloudActivationPromise;
+  }
+
+  async performCloudSync(user) {
+    this.state.cloudSyncState = "syncing";
+    this.state.cloudSyncError = "";
+    let importedCount = 0;
+    this.render();
+    try {
+      const cloudRepositories = await this.cloudDataService.connect(this.localRepositories);
+      this.artworkRepository = cloudRepositories.artworks;
+      this.exhibitionRepository = cloudRepositories.exhibitions;
+      this.collectionRepository = cloudRepositories.collections;
+      this.plannedExhibitionRepository = cloudRepositories.plannedExhibitions;
+      const migration = await this.cloudDataService.migrate(user.uid, this.localRepositories, cloudRepositories);
+      importedCount = migration.imported;
+      this.state.cloudSyncState = "synced";
+      this.state.cloudSyncError = "";
+      await this.refreshWorkspace();
+    } catch (error) {
+      this.state.cloudSyncState = "error";
+      this.state.cloudSyncError = error?.message || "無法連線 Firestore。請確認網路與 Firebase 設定後重試。";
+    }
+    this.render();
+    if (importedCount) this.flash(`已將 ${importedCount} 筆本機紀錄同步至雲端。`, "success");
   }
 
   render() {
@@ -325,14 +369,18 @@ export class ArtLensApp {
       this.render();
       try {
         this.state.user = await this.authService.signInWithGoogle();
-        await this.refreshWorkspace();
         this.state.view = "home";
+        await this.activateCloudSync(this.state.user);
       } catch (error) {
         this.state.loginError = getGoogleAuthErrorMessage(error);
       } finally {
         this.state.loginBusy = false;
       }
       this.render();
+      return;
+    }
+    if (action === "retry-cloud-sync") {
+      if (this.state.user) await this.activateCloudSync(this.state.user);
       return;
     }
     if (!this.state.user && action !== "navigate") return;
@@ -444,6 +492,8 @@ export class ArtLensApp {
         this.state.collections = [];
         this.state.plannedExhibitions = [];
         this.state.assistantMessages = [];
+        this.state.cloudSyncState = "local";
+        this.state.cloudSyncError = "";
         this.render();
       } catch {
         this.flash("登出失敗，請稍後再試。", "error");

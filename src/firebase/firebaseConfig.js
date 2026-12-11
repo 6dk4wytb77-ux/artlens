@@ -11,6 +11,7 @@ export const firebaseConfig = Object.freeze({
 
 export const FIREBASE_PROJECT_ID = "artlens-24dc6";
 export const FIREBASE_WEB_APP_ID = "1:91095278875:web:0d063e344ba4fa357e5fbe";
+export const FIRESTORE_DATABASE_ID = "artlens-cloud";
 // Public reCAPTCHA Enterprise site key for the GitHub Pages hostname.
 // This is intentionally separate from the local-only App Check debug token.
 export const FIREBASE_APPCHECK_SITE_KEY = "6LeAv0QuAAAAAN_YJ3zLc-OHW7heRNnAa1l6pqnw";

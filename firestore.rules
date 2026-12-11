@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Assumed model: all user content is stored below users/{uid}/. Document
+    // IDs are the record's `id`; ownerUid must equal the path UID. CreatedAt
+    // is an immutable Firestore timestamp; updatedAt is server generated.
+    // Artwork documents contain bounded text, tag/id lists, and one optional
+    // Storage path. Exhibition documents contain bounded text, rating, and up
+    // to 20 photo references. Collection and plannedExhibition documents hold
+    // bounded text and booleans. No profile or public data is stored here.
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    function uidUnchanged(userId) {
+      return request.resource.data.ownerUid == userId;
+    }
+
+    function uidNotModified(userId) {
+      return request.resource.data.ownerUid == resource.data.ownerUid &&
+             request.resource.data.ownerUid == userId;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function validText(data, field, maxLength) {
+      return data[field] is string && data[field].size() <= maxLength;
+    }
+
+    function validRequiredText(data, field, maxLength) {
+      return data[field] is string && data[field].size() > 0 && data[field].size() <= maxLength;
+    }
+
+    function validStringList(items, maxItems, maxLength) {
+      return items is list && items.size() <= maxItems &&
+        (items.size() < 1 || (items[0] is string && items[0].size() <= maxLength)) &&
+        (items.size() < 2 || (items[1] is string && items[1].size() <= maxLength)) &&
+        (items.size() < 3 || (items[2] is string && items[2].size() <= maxLength)) &&
+        (items.size() < 4 || (items[3] is string && items[3].size() <= maxLength)) &&
+        (items.size() < 5 || (items[4] is string && items[4].size() <= maxLength)) &&
+        (items.size() < 6 || (items[5] is string && items[5].size() <= maxLength)) &&
+        (items.size() < 7 || (items[6] is string && items[6].size() <= maxLength)) &&
+        (items.size() < 8 || (items[7] is string && items[7].size() <= maxLength)) &&
+        (items.size() < 9 || (items[8] is string && items[8].size() <= maxLength)) &&
+        (items.size() < 10 || (items[9] is string && items[9].size() <= maxLength)) &&
+        (items.size() < 11 || (items[10] is string && items[10].size() <= maxLength)) &&
+        (items.size() < 12 || (items[11] is string && items[11].size() <= maxLength)) &&
+        (items.size() < 13 || (items[12] is string && items[12].size() <= maxLength)) &&
+        (items.size() < 14 || (items[13] is string && items[13].size() <= maxLength)) &&
+        (items.size() < 15 || (items[14] is string && items[14].size() <= maxLength)) &&
+        (items.size() < 16 || (items[15] is string && items[15].size() <= maxLength)) &&
+        (items.size() < 17 || (items[16] is string && items[16].size() <= maxLength)) &&
+        (items.size() < 18 || (items[17] is string && items[17].size() <= maxLength)) &&
+        (items.size() < 19 || (items[18] is string && items[18].size() <= maxLength)) &&
+        (items.size() < 20 || (items[19] is string && items[19].size() <= maxLength));
+    }
+
+    function validCreatedAt(data) {
+      return data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function validUpdatedAt(data) {
+      return data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function validDateString(value) {
+      return value == "" || (value is string && value.matches("^\\d{4}-\\d{2}-\\d{2}$"));
+    }
+
+    function validArtworkImage(uid, id, value) {
+      return value == "" || (value is string && value.size() <= 500 &&
+        value.matches("^users/" + uid + "/artworks/" + id + "/images/[A-Za-z0-9_-]{1,128}$"));
+    }
+
+    function validArtwork(uid, id) {
+      let d = request.resource.data;
+      return hasOnlyAllowedFields([
+          "id", "ownerUid", "titleZh", "titleOriginal", "artistZh", "artistOriginal",
+          "creationPeriod", "medium", "styles", "customTags", "collectionIds", "summaryZh",
+          "detailsZh", "visitDate", "venue", "location", "exhibitionId", "exhibition", "notes",
+          "imageKey", "imagePath", "createdAt", "updatedAt"
+        ]) &&
+        hasRequiredFields([
+          "id", "ownerUid", "titleZh", "titleOriginal", "artistZh", "artistOriginal",
+          "creationPeriod", "medium", "styles", "customTags", "collectionIds", "summaryZh",
+          "detailsZh", "visitDate", "venue", "location", "exhibitionId", "exhibition", "notes",
+          "imageKey", "imagePath", "createdAt", "updatedAt"
+        ]) &&
+        d.id == id && uidUnchanged(uid) &&
+        validRequiredText(d, "titleZh", 300) &&
+        validText(d, "titleOriginal", 300) && validText(d, "artistZh", 300) &&
+        validText(d, "artistOriginal", 300) && validText(d, "creationPeriod", 100) &&
+        validText(d, "medium", 300) && validStringList(d.styles, 20, 100) &&
+        validStringList(d.customTags, 20, 100) && validStringList(d.collectionIds, 20, 128) &&
+        validText(d, "summaryZh", 2000) && validText(d, "detailsZh", 20000) &&
+        validDateString(d.visitDate) && validText(d, "venue", 300) &&
+        validText(d, "location", 300) && validText(d, "exhibitionId", 128) &&
+        validText(d, "exhibition", 300) && validText(d, "notes", 2000) &&
+        validArtworkImage(uid, id, d.imageKey) && d.imagePath == d.imageKey &&
+        validCreatedAt(d) && validUpdatedAt(d);
+    }
+
+    function validPhotoAt(items, index, uid, id) {
+      return items.size() <= index || (
+        items[index] is map && items[index].keys().hasOnly(["id", "imageKey"]) &&
+        items[index].keys().hasAll(["id", "imageKey"]) &&
+        items[index].id is string && items[index].id.size() > 0 && items[index].id.size() <= 128 &&
+        items[index].imageKey is string && items[index].imageKey.size() <= 500 &&
+        items[index].imageKey.matches("^users/" + uid + "/exhibitions/" + id + "/photos/" + items[index].id + "$")
+      );
+    }
+
+    function validPhotoList(items, uid, id) {
+      return items is list && items.size() <= 20 &&
+        validPhotoAt(items, 0, uid, id) && validPhotoAt(items, 1, uid, id) &&
+        validPhotoAt(items, 2, uid, id) && validPhotoAt(items, 3, uid, id) &&
+        validPhotoAt(items, 4, uid, id) && validPhotoAt(items, 5, uid, id) &&
+        validPhotoAt(items, 6, uid, id) && validPhotoAt(items, 7, uid, id) &&
+        validPhotoAt(items, 8, uid, id) && validPhotoAt(items, 9, uid, id) &&
+        validPhotoAt(items, 10, uid, id) && validPhotoAt(items, 11, uid, id) &&
+        validPhotoAt(items, 12, uid, id) && validPhotoAt(items, 13, uid, id) &&
+        validPhotoAt(items, 14, uid, id) && validPhotoAt(items, 15, uid, id) &&
+        validPhotoAt(items, 16, uid, id) && validPhotoAt(items, 17, uid, id) &&
+        validPhotoAt(items, 18, uid, id) && validPhotoAt(items, 19, uid, id);
+    }
+
+    function validExhibition(uid, id) {
+      let d = request.resource.data;
+      return hasOnlyAllowedFields([
+          "id", "ownerUid", "title", "venue", "location", "visitDate", "description", "rating",
+          "review", "photos", "createdAt", "updatedAt"
+        ]) &&
+        hasRequiredFields([
+          "id", "ownerUid", "title", "venue", "location", "visitDate", "description", "rating",
+          "review", "photos", "createdAt", "updatedAt"
+        ]) &&
+        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 300) &&
+        validText(d, "venue", 300) && validText(d, "location", 300) &&
+        validDateString(d.visitDate) && validText(d, "description", 5000) &&
+        (d.rating == null || (d.rating is number && d.rating >= 1 && d.rating <= 5 && d.rating % 1 == 0)) &&
+        validText(d, "review", 5000) && validPhotoList(d.photos, uid, id) &&
+        validCreatedAt(d) && validUpdatedAt(d);
+    }
+
+    function validCollection(uid, id) {
+      let d = request.resource.data;
+      return hasOnlyAllowedFields(["id", "ownerUid", "title", "description", "color", "createdAt", "updatedAt"]) &&
+        hasRequiredFields(["id", "ownerUid", "title", "description", "color", "createdAt", "updatedAt"]) &&
+        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 120) &&
+        validText(d, "description", 1000) && d.color is string && d.color.matches("^#[0-9a-fA-F]{6}$") &&
+        validCreatedAt(d) && validUpdatedAt(d);
+    }
+
+    function validPlannedExhibition(uid, id) {
+      let d = request.resource.data;
+      return hasOnlyAllowedFields([
+          "id", "ownerUid", "title", "venue", "location", "targetDate", "url", "notes", "completed",
+          "createdAt", "updatedAt"
+        ]) &&
+        hasRequiredFields([
+          "id", "ownerUid", "title", "venue", "location", "targetDate", "url", "notes", "completed",
+          "createdAt", "updatedAt"
+        ]) &&
+        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 300) &&
+        validText(d, "venue", 300) && validText(d, "location", 300) && validDateString(d.targetDate) &&
+        validText(d, "url", 2000) && (d.url == "" || d.url.matches("^https?://.*$")) &&
+        validText(d, "notes", 5000) && d.completed is bool &&
+        validCreatedAt(d) && validUpdatedAt(d);
+    }
+
+    function immutableCreatedAt() {
+      return request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /users/{userId}/artworks/{artworkId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validArtwork(userId, artworkId);
+      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
+        immutableCreatedAt() && validArtwork(userId, artworkId);
+      allow delete: if isOwner(userId) && isDocOwner();
+    }
+
+    match /users/{userId}/exhibitions/{exhibitionId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validExhibition(userId, exhibitionId);
+      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
+        immutableCreatedAt() && validExhibition(userId, exhibitionId);
+      allow delete: if isOwner(userId) && isDocOwner();
+    }
+
+    match /users/{userId}/collections/{collectionId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validCollection(userId, collectionId);
+      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
+        immutableCreatedAt() && validCollection(userId, collectionId);
+      allow delete: if isOwner(userId) && isDocOwner();
+    }
+
+    match /users/{userId}/plannedExhibitions/{planId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validPlannedExhibition(userId, planId);
+      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
+        immutableCreatedAt() && validPlannedExhibition(userId, planId);
+      allow delete: if isOwner(userId) && isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
