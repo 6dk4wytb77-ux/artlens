@@ -1,5 +1,6 @@
 node_modules/
 tmp/
 .env*
+src/firebase/firebaseConfig.local.js
 *.log
 _build_artlens_ui_pdf.ps1.py

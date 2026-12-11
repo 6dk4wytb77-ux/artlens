@@ -1,3 +1,5 @@
+import { belongsToExhibition, getArtworkExhibitionId } from "../domain/exhibition.js";
+
 export function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -7,14 +9,12 @@ export function escapeHtml(value = "") {
 const icons = {
   home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"/></svg>',
   collection: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+  exhibition: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 20V8l7-4 7 4v12M9 11h1m4 0h1m-6 4h1m4 0h1m-3 5v-4"/></svg>',
   user: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>',
-  camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v11H3V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/></svg>',
-  upload: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v5h16v-5"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
-  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4zM14.5 6l3.5 3.5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5"/></svg>',
   external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></svg>',
@@ -26,80 +26,59 @@ function icon(name, extra = "") {
   return `<span class="icon ${extra}">${icons[name] || ""}</span>`;
 }
 
-function avatar(user) {
-  const initial = (user?.displayName || "A").trim().slice(0, 1);
+function avatar(user = {}) {
+  const initial = (user.displayName || "A").trim().slice(0, 1);
   return `<span class="avatar" aria-hidden="true">${escapeHtml(initial)}</span>`;
 }
 
 function sidebarLink(view, current, label, symbol) {
-  return `<button class="nav-link ${current === view ? "active" : ""}" type="button" data-action="navigate" data-view="${view}" aria-label="${label}" title="${label}" ${current === view ? 'aria-current="page"' : ""}>${icon(symbol)}<span>${label}</span></button>`;
+  const active = current === view;
+  return `<button class="nav-link ${active ? "active" : ""}" type="button" data-action="navigate" data-view="${view}" aria-label="${label}" title="${label}" ${active ? 'aria-current="page"' : ""}>${icon(symbol)}<span>${label}</span></button>`;
 }
 
-function renderLogin() {
+function renderLogin(state = {}) {
   return `
     <main class="login-page">
       <section class="login-story">
         <div class="wordmark wordmark-light"><span class="brand-mark">A</span><span>ArtLens <b>AI</b></span></div>
         <div class="story-copy">
           <p class="eyebrow light-eyebrow">藝術，近一點</p>
-          <h1>讓作品的故事<br />被你看見。</h1>
-          <p class="story-description">從現場辨識，到私人典藏。把每一次相遇，變成日後找得回來的藝術記錄。</p>
-          <div class="story-art" role="img" aria-label="日光下的風景作品示意圖">
-            <span class="story-sun"></span><span class="story-hill hill-back"></span><span class="story-hill hill-front"></span><span class="story-person"></span>
-          </div>
-          <div class="story-caption"><span>01 / 03</span><span>拍攝、核對、收藏</span></div>
+          <h1>把每一次藝術相遇<br />留成自己的記錄。</h1>
+          <p class="story-description">手動建立作品與展覽資料，再向 AI 詢問作品內容、創作背景與畫家故事。</p>
+          <div class="story-art" role="img" aria-label="日光下的風景作品示意圖"><span class="story-sun"></span><span class="story-hill hill-back"></span><span class="story-hill hill-front"></span><span class="story-person"></span></div>
+          <div class="story-caption"><span>01 / 03</span><span>記錄、提問、回味</span></div>
         </div>
         <p class="login-footer">ARTLENS AI <span>藝術探索與私人圖鑑</span></p>
       </section>
-      <section class="login-panel">
-        <div class="login-panel-inner">
-          <p class="eyebrow">你的藝術圖鑑，從這裡開始</p>
-          <h2>歡迎回來</h2>
-          <p class="muted">登入後即可辨識作品，並將喜愛的作品收藏在自己的圖鑑裡。</p>
-          <button class="button button-google" type="button" data-action="login">
-            <span class="google-g" aria-hidden="true">G</span><span>使用 Google 帳戶登入</span>${icon("arrow", "button-end-icon")}
-          </button>
-          <div class="demo-note">${icon("lock")}<span><strong>前端展示模式</strong><br />登入流程由本機模擬服務提供，不會連接 Google 或 Firebase。</span></div>
-          <div class="login-benefits">
-            <div><span class="benefit-number">01</span><span>拍攝或上傳作品</span></div>
-            <div><span class="benefit-number">02</span><span>核對辨識與參考來源</span></div>
-            <div><span class="benefit-number">03</span><span>收藏至私人圖鑑</span></div>
-          </div>
-          <p class="privacy-line">${icon("lock")} 作品照片只在確認收藏後保存</p>
-        </div>
-      </section>
+      <section class="login-panel"><div class="login-panel-inner">
+        <p class="eyebrow">你的藝術圖鑑，從這裡開始</p><h2>歡迎回來</h2>
+        <p class="muted">登入後手動記錄作品與展覽，並使用 AI 問答探索藝術故事。</p>
+        <button class="button button-google" type="button" data-action="login" ${state.loginBusy ? "disabled" : ""}><span class="google-g" aria-hidden="true">G</span><span>${state.loginBusy ? "正在連線 Google…" : "使用 Google 帳戶登入"}</span>${icon("arrow", "button-end-icon")}</button>
+        ${state.loginError ? `<p class="form-error form-error-box" role="alert">${escapeHtml(state.loginError)}</p>` : ""}
+        <div class="demo-note">${icon("lock")}<span><strong>安全登入與資料說明</strong><br />使用 Firebase Authentication 驗證 Google 帳戶。作品與展覽紀錄保存在目前瀏覽器；Gemini 問答透過 Firebase AI Logic 呼叫。</span></div>
+        <div class="login-benefits"><div><span class="benefit-number">01</span><span>手動建立作品資料</span></div><div><span class="benefit-number">02</span><span>記錄展覽、評分與心得</span></div><div><span class="benefit-number">03</span><span>向 Gemini 詢問藝術故事</span></div></div>
+        <p class="privacy-line">${icon("lock")}作品照片僅保存在目前瀏覽器</p>
+      </div></section>
     </main>`;
 }
 
 function renderShell(state, content) {
-  const user = state.user;
+  const user = state.user || {};
+  const exhibitionActive = ["exhibitions", "exhibition-detail", "exhibition-edit"].includes(state.view);
+  const artworkActive = ["collection", "detail", "edit"].includes(state.view);
   return `
     <div class="app-shell">
       <aside class="sidebar" aria-label="主要導覽">
         <button class="wordmark" type="button" data-action="navigate" data-view="home"><span class="brand-mark">A</span><span>ArtLens <b>AI</b></span></button>
-        <div class="sidebar-label">工作區</div>
-        <nav class="side-nav">
-          ${sidebarLink("home", state.view, "首頁", "home")}
-          ${sidebarLink("collection", state.view, "我的收藏", "collection")}
-          ${sidebarLink("account", state.view, "帳戶設定", "user")}
+        <div class="sidebar-label">工作區</div><nav class="side-nav">
+          ${sidebarLink("home", state.view, "首頁", "home")}${sidebarLink("collection", state.view, "我的作品", "collection")}${sidebarLink("exhibitions", state.view, "展覽與心得", "exhibition")}${sidebarLink("account", state.view, "帳戶設定", "user")}
         </nav>
-        <div class="sidebar-bottom">
-          <div class="privacy-card">${icon("lock")}<span><strong>私人圖鑑</strong><small>只有你能查看收藏</small></span></div>
-          <button class="user-button" type="button" data-action="navigate" data-view="account">${avatar(user)}<span><strong>${escapeHtml(user.displayName)}</strong><small>展示帳戶</small></span><span class="user-chevron">⌄</span></button>
-        </div>
+        <div class="sidebar-bottom"><div class="privacy-card">${icon("lock")}<span><strong>私人圖鑑</strong><small>目前資料保存在本機</small></span></div><button class="user-button" type="button" data-action="navigate" data-view="account">${avatar(user)}<span><strong>${escapeHtml(user.displayName || "ArtLens 會員")}</strong><small>Google 帳戶</small></span><span class="user-chevron">⌄</span></button></div>
       </aside>
       <div class="main-column">
-        <header class="topbar">
-          <div class="topbar-brand">${icon("home")}<span>ArtLens AI</span></div>
-          <div class="mock-status" aria-live="polite"><span class="status-dot ${state.firebaseStatus?.state === "ready" ? "connected" : state.firebaseStatus?.state === "error" ? "connection-error" : ""}"></span>${state.firebaseStatus?.state === "ready" ? `Firebase ${escapeHtml(state.firebaseStatus.projectId)} 已初始化 · 模擬資料` : state.firebaseStatus?.state === "error" ? "Firebase 尚未連線 · 模擬資料" : "Firebase 連線中 · 模擬資料"}</div>
-          <button class="topbar-user" type="button" data-action="navigate" data-view="account" aria-label="帳戶設定">${avatar(user)}<span>${escapeHtml(user.displayName)}</span></button>
-        </header>
+        <header class="topbar"><div class="topbar-brand">${icon("home")}<span>ArtLens AI</span></div><div class="mock-status" aria-live="polite"><span class="status-dot ${state.firebaseStatus?.state === "ready" ? "connected" : state.firebaseStatus?.state === "error" ? "connection-error" : ""}"></span>${state.firebaseStatus?.state === "ready" ? `Firebase ${escapeHtml(state.firebaseStatus.projectId)} 已初始化 · Google 登入 · 作品資料為本機` : "Firebase AI Logic · Google 登入"}</div><button class="topbar-user" type="button" data-action="navigate" data-view="account" aria-label="帳戶設定">${avatar(user)}<span>${escapeHtml(user.displayName || "ArtLens 會員")}</span></button></header>
         <main class="main-content" id="main-content">${content}</main>
-        <nav class="mobile-nav" aria-label="手機導覽">
-          <button class="${state.view === "home" ? "active" : ""}" data-action="navigate" data-view="home" type="button">${icon("home")}<span>首頁</span></button>
-          <button class="${state.view === "collection" || state.view === "detail" || state.view === "edit" ? "active" : ""}" data-action="navigate" data-view="collection" type="button">${icon("collection")}<span>我的收藏</span></button>
-          <button class="${state.view === "account" ? "active" : ""}" data-action="navigate" data-view="account" type="button">${icon("user")}<span>帳戶</span></button>
-        </nav>
+        <nav class="mobile-nav" aria-label="手機導覽"><button class="${state.view === "home" ? "active" : ""}" data-action="navigate" data-view="home" type="button">${icon("home")}<span>首頁</span></button><button class="${artworkActive ? "active" : ""}" data-action="navigate" data-view="collection" type="button">${icon("collection")}<span>我的作品</span></button><button class="${exhibitionActive ? "active" : ""}" data-action="navigate" data-view="exhibitions" type="button">${icon("exhibition")}<span>展覽</span></button><button class="${state.view === "account" ? "active" : ""}" data-action="navigate" data-view="account" type="button">${icon("user")}<span>帳戶</span></button></nav>
         ${state.toast ? `<div class="toast ${state.toast.type || ""}" role="status">${escapeHtml(state.toast.message)}</div>` : ""}
       </div>
     </div>`;
@@ -108,219 +87,136 @@ function renderShell(state, content) {
 function artworkImage(artwork, className = "") {
   const src = artwork.displayImageUrl || artwork.imageUrl || "";
   const title = artwork.titleZh || "目前選擇的作品";
-  const alt = artwork.imageKey ? `使用者收藏的${title}圖片` : `${title}作品示意圖`;
-  return `<img class="${className}" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" />`;
+  return src ? `<img class="${className}" src="${escapeHtml(src)}" alt="${escapeHtml(title)}" loading="lazy" />` : `<span class="${className} artwork-no-image" role="img" aria-label="${escapeHtml(title)}尚未上傳圖片">${icon("collection")}<span>未上傳圖片</span></span>`;
 }
 
 function renderArtworkCard(artwork) {
-  return `
-    <button class="artwork-card" type="button" data-action="open-artwork" data-id="${escapeHtml(artwork.id)}">
-      <span class="card-image-wrap">${artworkImage(artwork, "card-image")}${artwork.isDemo ? '<span class="demo-tag">展示資料</span>' : ""}</span>
-      <span class="card-info"><span class="card-title">${escapeHtml(artwork.titleZh || "未命名作品")}</span><span class="card-artist">${escapeHtml(artwork.artistOriginal || artwork.artistZh || "藝術家未填")}${artwork.creationPeriod ? ` · ${escapeHtml(artwork.creationPeriod)}` : ""}</span><span class="card-meta"><span>參觀紀錄 · ${escapeHtml((artwork.visitDate || "尚未記錄").slice(0, 7).replace("-", "."))}</span><span class="card-style">${escapeHtml(artwork.styles?.[0] || "未分類")}</span></span></span>
-    </button>`;
+  const visit = artwork.visitDate ? artwork.visitDate.slice(0, 7).replace("-", ".") : "尚未記錄";
+  return `<button class="artwork-card" type="button" data-action="open-artwork" data-id="${escapeHtml(artwork.id)}"><span class="card-image-wrap">${artworkImage(artwork, "card-image")}${artwork.isDemo ? '<span class="demo-tag">展示資料</span>' : ""}</span><span class="card-info"><span class="card-title">${escapeHtml(artwork.titleZh || "未命名作品")}</span><span class="card-artist">${escapeHtml(artwork.artistOriginal || artwork.artistZh || "藝術家未填")}${artwork.creationPeriod ? ` · ${escapeHtml(artwork.creationPeriod)}` : ""}</span><span class="card-meta"><span>參觀 · ${escapeHtml(visit)}</span><span class="card-style">${escapeHtml(artwork.styles?.[0] || "未分類")}</span></span></span></button>`;
+}
+
+function renderStars(rating, className = "rating-stars") {
+  const numeric = Number(rating) || 0;
+  return `<span class="${className}" aria-label="${numeric ? `${numeric} 顆星` : "尚未評分"}">${[1, 2, 3, 4, 5].map((star) => `<span class="${star <= numeric ? "filled" : ""}" aria-hidden="true">★</span>`).join("")}</span>`;
+}
+
+function renderExhibitionCard(item, state = {}) {
+  const date = item.visitDate || item.startDate || "日期未記錄";
+  const artworkCount = (state.allArtworks || []).filter((artwork) => belongsToExhibition(artwork, item)).length;
+  return `<article class="exhibition-card panel"><div class="exhibition-card-top">${icon("exhibition")}<span>${escapeHtml(date)}</span></div><h3><button class="exhibition-title-button" type="button" data-action="open-exhibition" data-id="${escapeHtml(item.id)}">${escapeHtml(item.title)}</button></h3><p class="exhibition-venue">${escapeHtml([item.venue, item.location].filter(Boolean).join(" · ") || "地點未記錄")}</p><div class="exhibition-rating">${renderStars(item.rating)}<span>${item.rating ? `${item.rating}.0` : "未評分"}</span></div>${item.review ? `<p class="exhibition-review">${escapeHtml(item.review)}</p>` : '<p class="exhibition-review muted">尚未撰寫心得</p>'}<div class="exhibition-card-footer"><span>${artworkCount} 幅作品</span><button class="text-button" type="button" data-action="edit-exhibition" data-id="${escapeHtml(item.id)}">編輯紀錄 ${icon("arrow")}</button></div></article>`;
 }
 
 function renderHome(state) {
-  const recent = state.recentArtworks.slice(0, 3);
-  const selected = state.selectedFile;
-  return `
-    <section class="page-heading home-heading">
-      <div><p class="eyebrow">ART EXPLORATION · 01</p><h1>讓作品的故事，<br class="mobile-break" />被你看見。</h1><p class="page-lead">拍下作品，探索藝術家的世界。</p></div>
-      <span class="heading-stamp">${icon("sparkle")}私人藝術圖鑑</span>
-    </section>
-    <section class="home-grid">
-      <div class="upload-panel panel">
-        <div class="panel-topline"><span class="section-kicker">開始探索</span><span class="step-mark">01 <i>/ 03</i></span></div>
-        <div class="upload-art ${selected ? "has-photo" : ""}">
-          ${selected ? `<img src="${escapeHtml(state.selectedPreviewUrl)}" alt="${escapeHtml(selected.name)} 預覽" />` : '<div class="art-placeholder"><span class="placeholder-sun"></span><span class="placeholder-hill one"></span><span class="placeholder-hill two"></span><span class="placeholder-person"></span></div>'}
-          <div class="upload-overlay"><span>${selected ? "已選擇圖片" : "單張作品 · 最多 10 MB"}</span><strong>${selected ? escapeHtml(selected.name) : "每一次遇見，留下記錄。"}</strong></div>
-          ${selected ? `<button class="remove-photo" type="button" data-action="clear-image" aria-label="移除圖片">${icon("close")}</button>` : ""}
-        </div>
-        <div class="upload-actions">
-          <button class="button button-primary" type="button" data-action="pick-camera">${icon("camera")}拍攝作品</button>
-          <button class="button button-secondary" type="button" data-action="pick-file">${icon("upload")}從相簿選擇</button>
-        </div>
-        <input class="visually-hidden" id="camera-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" aria-label="使用相機拍攝作品" />
-        <input class="visually-hidden" id="file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="選擇作品圖片" />
-        ${state.homeError ? `<p class="form-error" role="alert">${escapeHtml(state.homeError)}</p>` : ""}
-        ${selected ? `<button class="button button-primary button-wide recognize-button" type="button" data-action="recognize">開始辨識 ${icon("arrow")}</button>` : ""}
-        <p class="upload-footnote">${icon("lock")}照片只在確認收藏後保存</p>
-      </div>
-      <aside class="home-side">
-        <div class="side-note panel">
-          <span class="round-icon">${icon("sparkle")}</span><p class="eyebrow">從一張照片開始</p><h2>看見作品之外，<br />也看見它的故事。</h2><p class="muted">核對作品候選與參考來源，補上自己的參觀紀錄，再收藏至私人圖鑑。</p>
-          <div class="mini-steps"><span><b>1</b>拍攝或上傳</span><span><b>2</b>核對作品資訊</span><span><b>3</b>收藏與整理</span></div>
-        </div>
-        <div class="privacy-note">${icon("lock")}<span><strong>你的收藏，只屬於你</strong><small>目前使用本機模擬資料進行操作。</small></span></div>
-      </aside>
-    </section>
-    <section class="recent-section">
-      <div class="section-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2>最近收藏</h2></div><button class="text-button" type="button" data-action="navigate" data-view="collection">查看全部 ${icon("arrow")}</button></div>
-      <div class="artwork-grid recent-grid">${recent.length ? recent.map(renderArtworkCard).join("") : '<div class="empty-inline">收藏作品後，最近的記錄會顯示在這裡。</div>'}</div>
-    </section>`;
+  const recent = (state.recentArtworks || []).slice(0, 3);
+  const exhibitions = (state.exhibitions || []).slice(0, 2);
+  return `<section class="page-heading home-heading"><div><p class="eyebrow">YOUR ART JOURNAL</p><h1>記錄你的藝術相遇。</h1><p class="page-lead">手動輸入作品與展覽資料，再向 AI 詢問作品內容和藝術背景。</p></div><span class="heading-stamp">${icon("sparkle")}作品與展覽日記</span></section>
+    <section class="home-actions"><button class="home-action-card panel" type="button" data-action="new-artwork"><span class="home-action-icon">${icon("plus")}</span><span><strong>手動新增作品</strong><small>輸入作品名稱與你知道的資料，圖片可選填。</small></span>${icon("arrow")}</button><button class="home-action-card panel" type="button" data-action="new-exhibition"><span class="home-action-icon">${icon("exhibition")}</span><span><strong>新增展覽紀錄</strong><small>記下展覽資訊，為參觀體驗評分並寫下心得。</small></span>${icon("arrow")}</button></section>
+    <section class="recent-section"><div class="section-heading"><div><p class="eyebrow">YOUR ARTWORKS</p><h2>最近新增的作品</h2></div><button class="text-button" type="button" data-action="navigate" data-view="collection">查看全部 ${icon("arrow")}</button></div><div class="artwork-grid recent-grid">${recent.length ? recent.map(renderArtworkCard).join("") : '<div class="empty-inline">手動新增作品後，記錄會顯示在這裡。</div>'}</div></section>
+    <section class="recent-section"><div class="section-heading"><div><p class="eyebrow">YOUR EXHIBITIONS</p><h2>展覽與心得</h2></div><button class="text-button" type="button" data-action="navigate" data-view="exhibitions">查看全部 ${icon("arrow")}</button></div><div class="exhibition-grid">${exhibitions.length ? exhibitions.map((item) => renderExhibitionCard(item, state)).join("") : '<div class="empty-inline">新增展覽紀錄，開始整理每次參觀的感受。</div>'}</div></section>`;
 }
 
 function renderCollection(state) {
-  const filters = state.filters;
-  const styles = [...new Set(state.allArtworks.flatMap((item) => item.styles || []))].sort();
-  const periods = [...new Set(state.allArtworks.map((item) => item.creationPeriod).filter(Boolean))].sort();
-  return `
-    <section class="page-heading collection-heading"><div><p class="eyebrow">YOUR ART JOURNAL</p><h1>我的藝術圖鑑</h1><p class="page-lead">每一次遇見作品，都成為日後可尋回的記錄。</p></div><button class="button button-primary add-button" type="button" data-action="new-artwork">${icon("plus")}新增作品</button></section>
-    <section class="collection-tools panel" aria-label="搜尋及篩選作品">
-      <label class="search-field">${icon("search")}<input id="collection-query" type="search" placeholder="搜尋作品名稱、藝術家或地點" value="${escapeHtml(filters.query)}" aria-label="搜尋作品名稱、藝術家或地點" /></label>
-      <label class="filter-field"><span>參觀月份</span><input id="collection-month" type="month" value="${escapeHtml(filters.visitMonth)}" aria-label="依參觀月份篩選" /></label>
-      <label class="filter-field"><span>創作時期</span><select id="collection-period" aria-label="依創作時期篩選"><option value="">全部時期</option>${periods.map((period) => `<option value="${escapeHtml(period)}" ${filters.period === period ? "selected" : ""}>${escapeHtml(period)}</option>`).join("")}</select></label>
-      <label class="filter-field"><span>風格</span><select id="collection-style" aria-label="依風格篩選"><option value="">全部風格</option>${styles.map((style) => `<option value="${escapeHtml(style)}" ${filters.style === style ? "selected" : ""}>${escapeHtml(style)}</option>`).join("")}</select></label>
-      <button class="clear-filters" type="button" data-action="clear-filters">清除</button>
-    </section>
-    <div class="collection-summary"><span>共 ${state.filteredArtworks.length} 件作品</span><span>依收藏時間排序</span></div>
-    <section class="artwork-grid collection-grid" id="collection-results" aria-live="polite">${state.filteredArtworks.length ? state.filteredArtworks.map(renderArtworkCard).join("") : `<div class="empty-state">${icon("collection")}<h2>${state.allArtworks.length ? "找不到符合的作品" : "圖鑑還是空的"}</h2><p>${state.allArtworks.length ? "試試清除部分條件，或換個關鍵字搜尋。" : "從拍攝或上傳一張作品開始，建立你的第一筆收藏。"}</p>${state.allArtworks.length ? '<button class="button button-secondary" data-action="clear-filters" type="button">清除篩選</button>' : '<button class="button button-primary" data-action="new-artwork" type="button">新增作品</button>'}</div>`}</section>`;
-}
-
-function candidateCard(candidate, index, selected) {
-  return `<button type="button" class="candidate-option ${selected ? "selected" : ""}" data-action="select-candidate" data-index="${index}" aria-pressed="${selected}"><span class="candidate-index">0${index + 1}</span><span class="candidate-copy"><strong>${escapeHtml(candidate.titleZh)}</strong><small>${escapeHtml(candidate.artistOriginal)} · ${escapeHtml(candidate.creationPeriod)}</small></span><span class="radio-mark">${selected ? "✓" : ""}</span></button>`;
-}
-
-function renderSourceLinks(sources = []) {
-  if (!sources.length) return '<p class="no-sources">目前沒有可用的外部來源，作品資料標示為未核實。</p>';
-  return `<ul class="source-list">${sources.map((source) => {
-    let href = "";
-    try {
-      const parsed = new URL(source.url);
-      if (["https:", "http:"].includes(parsed.protocol)) href = parsed.href;
-    } catch { /* Ignore malformed mock or model URLs. */ }
-    const title = escapeHtml(source.title || source.publisher || "參考來源");
-    const label = href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${title} ${icons.external}</a>` : `<span class="source-unavailable">${title} · 連結無效</span>`;
-    return `<li>${label}<span>${escapeHtml(source.publisher || "外部來源")}${source.retrievedAt ? ` · 查詢 ${escapeHtml(source.retrievedAt)}` : ""}</span></li>`;
-  }).join("")}</ul>`;
-}
-
-function renderRecognition(state) {
-  const result = state.recognition;
-  if (!state.recognizing && state.recognitionError) {
-    return `<section class="loading-screen panel"><button class="back-button" type="button" data-action="navigate" data-view="home">${icon("back")}返回首頁</button><div class="error-symbol">!</div><p class="eyebrow">RECOGNITION PAUSED</p><h1>暫時無法完成辨識</h1><p class="muted">${escapeHtml(state.recognitionError)}</p><div class="error-actions"><button class="button button-secondary" type="button" data-action="manual-entry">手動輸入作品資料</button><button class="button button-primary" type="button" data-action="recognize">重新辨識</button></div></section>`;
-  }
-  if (state.recognizing || !result) {
-    return `<section class="loading-screen panel"><button class="back-button" type="button" data-action="navigate" data-view="home">${icon("back")}返回首頁</button><div class="loading-art">${state.selectedPreviewUrl ? `<img src="${escapeHtml(state.selectedPreviewUrl)}" alt="選擇的作品" />` : ""}<span class="scan-line"></span><span class="loading-sparkle">${icon("sparkle")}</span></div><span class="loading-orb"><i></i><i></i><i></i></span><p class="eyebrow">ARTWORK RECOGNITION</p><h1>正在閱讀這件作品…</h1><p class="muted">模擬服務正在整理候選與參考資料。</p><button class="text-button" type="button" data-action="cancel-recognition">取消辨識</button></section>`;
-  }
-  const candidate = result.candidates[state.selectedCandidateIndex] || result.candidates[0];
-  return `
-    <section class="result-page">
-      <div class="result-topline"><button class="back-button" type="button" data-action="navigate" data-view="home">${icon("back")}返回</button><span class="mock-result-label">模擬辨識結果</span></div>
-      <div class="result-layout">
-        <div class="result-main">
-          <div class="result-image-wrap">${state.selectedPreviewUrl ? `<img src="${escapeHtml(state.selectedPreviewUrl)}" alt="待辨識作品照片" />` : `<img src="${escapeHtml(candidate.imageUrl)}" alt="${escapeHtml(candidate.titleZh)} 示意圖" />`}<span class="image-caption">${escapeHtml(state.selectedFile?.name || "作品照片")}</span></div>
-          <div class="candidate-list"><div class="candidate-heading"><div><p class="eyebrow">POSSIBLE MATCHES</p><h2>可能的作品</h2></div><span class="uncertain-pill">${result.status === "identified" ? "請核對候選" : "尚未確認"}</span></div>${result.candidates.map((item, index) => candidateCard(item, index, item.id === candidate.id)).join("")}</div>
-          <button class="manual-entry-link" type="button" data-action="manual-entry">不是這幅？手動輸入作品資料 ${icon("arrow")}</button>
-        </div>
-        <aside class="result-detail panel">
-          <div class="detail-eyebrow-row"><span class="eyebrow">作品資訊</span><span class="mock-badge">模擬資料</span></div>
-          <h1>${escapeHtml(candidate.titleZh)}</h1><p class="original-title">${escapeHtml(candidate.titleOriginal)}</p>
-          <p class="artist-line">${escapeHtml(candidate.artistOriginal)} <span>·</span> ${escapeHtml(candidate.creationPeriod)}</p>
-          <p class="result-summary">${escapeHtml(candidate.summaryZh)}</p>
-          <div class="detail-divider"></div>
-          <div class="source-heading"><span>參考來源</span><span>${candidate.sourceStatus === "sourced" ? "已附連結" : "尚無來源"}</span></div>
-          ${renderSourceLinks(candidate.sources)}
-          <div class="ai-note">${icon("sparkle")}<span><strong>AI 視覺觀察</strong><br />${escapeHtml(candidate.visualAnalysisZh)}</span></div>
-          <button class="button button-primary button-wide" type="button" data-action="choose-candidate">選擇此作品 ${icon("arrow")}</button>
-          <p class="privacy-line compact">${icon("lock")}照片只在確認收藏後保存</p>
-        </aside>
-      </div>
-    </section>`;
+  const filters = state.filters || { query: "", visitMonth: "", period: "", style: "" };
+  const artworks = state.allArtworks || [];
+  const filtered = state.filteredArtworks || [];
+  const styles = [...new Set(artworks.flatMap((item) => item.styles || []))].sort();
+  const periods = [...new Set(artworks.map((item) => item.creationPeriod).filter(Boolean))].sort();
+  const empty = artworks.length ? "找不到符合的作品" : "圖鑑還是空的";
+  const help = artworks.length ? "試試清除部分條件，或換個關鍵字搜尋。" : "新增作品時可手動輸入資料，也可選擇上傳圖片。";
+  return `<section class="page-heading collection-heading"><div><p class="eyebrow">YOUR ART JOURNAL</p><h1>我的藝術圖鑑</h1><p class="page-lead">每一次遇見作品，都成為日後可尋回的記錄。</p></div><button class="button button-primary add-button" type="button" data-action="new-artwork">${icon("plus")}新增作品</button></section>
+    <section class="collection-tools panel" aria-label="搜尋及篩選作品"><label class="search-field">${icon("search")}<input id="collection-query" type="search" placeholder="搜尋作品名稱、藝術家或地點" value="${escapeHtml(filters.query)}" aria-label="搜尋作品名稱、藝術家或地點" /></label><label class="filter-field"><span>參觀月份</span><input id="collection-month" type="month" value="${escapeHtml(filters.visitMonth)}" aria-label="依參觀月份篩選" /></label><label class="filter-field"><span>創作時期</span><select id="collection-period" aria-label="依創作時期篩選"><option value="">全部時期</option>${periods.map((period) => `<option value="${escapeHtml(period)}" ${filters.period === period ? "selected" : ""}>${escapeHtml(period)}</option>`).join("")}</select></label><label class="filter-field"><span>風格</span><select id="collection-style" aria-label="依風格篩選"><option value="">全部風格</option>${styles.map((style) => `<option value="${escapeHtml(style)}" ${filters.style === style ? "selected" : ""}>${escapeHtml(style)}</option>`).join("")}</select></label><button class="clear-filters" type="button" data-action="clear-filters">清除</button></section>
+    <div class="collection-summary"><span>共 ${filtered.length} 件作品</span><span>依收藏時間排序</span></div><section class="artwork-grid collection-grid" aria-live="polite">${filtered.length ? filtered.map(renderArtworkCard).join("") : `<div class="empty-state">${icon("collection")}<h2>${empty}</h2><p>${help}</p>${artworks.length ? '<button class="button button-secondary" data-action="clear-filters" type="button">清除篩選</button>' : '<button class="button button-primary" data-action="new-artwork" type="button">新增作品</button>'}</div>`}</section>`;
 }
 
 function field(label, name, value, options = {}) {
-  const { required = false, type = "text", placeholder = "", wide = false, rows = 0 } = options;
+  const { required = false, type = "text", placeholder = "", wide = false, rows = 0, maxLength } = options;
   const cls = wide ? "form-field form-field-wide" : "form-field";
   const requiredMark = required ? '<span class="required-mark">*</span>' : "";
+  const length = maxLength ? `maxlength="${maxLength}"` : "";
   const control = rows
-    ? `<textarea id="field-${name}" name="${name}" rows="${rows}" placeholder="${escapeHtml(placeholder)}">${escapeHtml(value || "")}</textarea>`
-    : `<input id="field-${name}" name="${name}" type="${type}" value="${escapeHtml(value || "")}" placeholder="${escapeHtml(placeholder)}" ${required ? "required" : ""} />`;
+    ? `<textarea id="field-${name}" name="${name}" rows="${rows}" placeholder="${escapeHtml(placeholder)}" ${length}>${escapeHtml(value || "")}</textarea>`
+    : `<input id="field-${name}" name="${name}" type="${type}" value="${escapeHtml(value || "")}" placeholder="${escapeHtml(placeholder)}" ${required ? "required" : ""} ${length} />`;
   return `<label class="${cls}" for="field-${name}"><span>${label}${requiredMark}</span>${control}</label>`;
+}
+
+function renderArtworkExhibitionSelect(state, draft) {
+  const exhibitions = state.exhibitions || [];
+  const selectedId = getArtworkExhibitionId(draft, exhibitions);
+  return `<div class="form-field form-field-wide exhibition-select-field"><label for="field-exhibitionId">所屬展覽</label><div class="exhibition-select-row"><select id="field-exhibitionId" name="exhibitionId" aria-label="選擇已建立的展覽"><option value="">未指定展覽</option>${exhibitions.map((item) => `<option value="${escapeHtml(item.id)}" ${selectedId === item.id ? "selected" : ""}>${escapeHtml(item.title)}${item.visitDate ? ` · ${escapeHtml(item.visitDate)}` : ""}</option>`).join("")}</select><button class="button button-secondary" type="button" data-action="new-exhibition">${icon("plus")}新增展覽</button></div><small>${exhibitions.length ? "選擇展覽後會自動帶入參觀日期、場館與城市；仍可再修改。" : "目前還沒有展覽；新增後會帶入日期、場館與城市，並返回作品表單。"}</small></div>`;
+}
+
+function renderArtworkLookup(state) {
+  return `<section class="artwork-lookup-panel" aria-labelledby="artwork-lookup-heading"><div class="artwork-lookup-heading"><span class="assistant-mark">${icon("sparkle")}</span><div><p class="eyebrow">ARTLENS AI</p><h2 id="artwork-lookup-heading">查詢作品相關資料</h2><p>可依作品名稱、藝術家與目前填寫內容提問。</p></div></div><label class="visually-hidden" for="artwork-lookup-question">輸入想查詢的作品資料</label><textarea id="artwork-lookup-question" rows="2" maxlength="1200" placeholder="例如：這件作品的創作背景和時代特色是什麼？">${escapeHtml(state.artworkLookupQuestion || "")}</textarea><button class="button button-secondary" type="button" data-action="lookup-artwork-info" ${state.artworkLookupBusy ? "disabled" : ""}>${state.artworkLookupBusy ? "AI 查詢中…" : "使用 AI 查詢"}${icon("arrow")}</button>${state.assistantConfigured === false ? '<p class="form-error form-error-box" role="status">Gemini 問答尚未啟用：請先設定 Firebase App Check 的 reCAPTCHA Enterprise site key。</p>' : ""}${state.artworkLookupError ? `<p class="form-error form-error-box" role="alert">${escapeHtml(state.artworkLookupError)}</p>` : ""}${state.artworkLookupBusy ? '<p class="artwork-lookup-status" role="status">正在整理作品資料…</p>' : ""}${state.artworkLookupAnswer ? `<div class="artwork-lookup-answer"><strong>AI 查詢結果</strong><p>${escapeHtml(state.artworkLookupAnswer)}</p><button class="text-button" type="button" data-action="apply-artwork-lookup">附加至作品詳細介紹</button></div>` : ""}${state.artworkLookupNotice ? `<p class="artwork-lookup-status" role="status">${escapeHtml(state.artworkLookupNotice)}</p>` : ""}<p class="artwork-lookup-disclaimer">AI 內容可能不完整或有誤。回答不會自動存入作品資料，你可以檢視後再選擇附加。</p></section>`;
 }
 
 function renderEdit(state) {
   const draft = state.draft || {};
   const editing = Boolean(draft.id);
   const image = state.selectedPreviewUrl || state.detailImageUrl || draft.imageUrl || "";
-  const sources = draft.sources || [];
-  return `
-    <section class="form-page">
-      <div class="form-page-heading"><button class="back-button" type="button" data-action="cancel-edit">${icon("back")}返回</button><p class="eyebrow">COLLECTION DETAILS</p><h1>${editing ? "編輯收藏" : "收藏至圖鑑"}</h1><p class="muted">確認作品資訊，之後仍可修改。</p></div>
-      <form id="artwork-form" class="edit-layout">
-        <div class="edit-main panel">
-          <div class="form-section-heading"><span class="section-number">01</span><div><h2>作品資料</h2><p>以你確認的內容為準，未知欄位可以留白。</p></div></div>
-          ${state.formError ? `<p class="form-error form-error-box" role="alert">${escapeHtml(state.formError)}</p>` : ""}
-          ${image ? `<div class="edit-image-preview">${artworkImage({ ...draft, displayImageUrl: image }, "edit-preview-image")}<span>作品圖片${editing ? " · 保留原始圖片" : " · 確認收藏後保存"}</span></div>` : ""}
-          <div class="form-grid">
-            ${field("作品名稱", "titleZh", draft.titleZh, { required: true, placeholder: "例如：撐陽傘的女人" })}
-            ${field("原文名稱", "titleOriginal", draft.titleOriginal, { placeholder: "Artwork title" })}
-            ${field("藝術家", "artistZh", draft.artistZh, { placeholder: "中文姓名" })}
-            ${field("藝術家原文", "artistOriginal", draft.artistOriginal, { placeholder: "Artist name" })}
-            ${field("創作年代／時期", "creationPeriod", draft.creationPeriod, { placeholder: "例如：1875" })}
-            ${field("媒材", "medium", draft.medium, { placeholder: "例如：油彩、畫布" })}
-            ${field("風格標籤", "styles", (draft.styles || []).join("，"), { placeholder: "以逗號分隔，例如：印象派、風景畫", wide: true })}
-            ${field("作品摘要", "summaryZh", draft.summaryZh, { placeholder: "簡短介紹作品", rows: 3, wide: true })}
-            ${field("詳細介紹", "detailsZh", draft.detailsZh, { placeholder: "補充作品背景或故事", rows: 4, wide: true })}
-            ${field("AI 視覺觀察", "visualAnalysisZh", draft.visualAnalysisZh, { placeholder: "標示為 AI 觀察的畫面描述", rows: 3, wide: true })}
-          </div>
-          <div class="form-section-heading visit-heading"><span class="section-number">02</span><div><h2>參觀紀錄</h2><p>選填，協助日後依參觀脈絡找回作品。</p></div></div>
-          <div class="form-grid">
-            ${field("參觀日期", "visitDate", draft.visitDate, { type: "date" })}
-            ${field("地點／場館", "venue", draft.venue, { placeholder: "例如：美術館名稱" })}
-            ${field("城市或地點", "location", draft.location, { placeholder: "例如：臺北" })}
-            ${field("展覽名稱", "exhibition", draft.exhibition, { placeholder: "可稍後補充" })}
-            ${field("個人備註", "notes", draft.notes, { placeholder: "記下當時的感受", rows: 3, wide: true })}
-          </div>
-        </div>
-        <aside class="edit-aside">
-          <div class="source-panel panel"><p class="eyebrow">REFERENCE</p><h2>資料來源</h2><p class="muted small-copy">來源只作參考，請核對作品資訊。AI 觀察內容與來源事實分開呈現。</p>${renderSourceLinks(sources)}<span class="verification-label">${draft.sourceStatus === "sourced" ? "已附參考連結" : draft.sourceStatus === "partial" ? "部分欄位有來源" : "來源尚未核實"}</span></div>
-          <div class="save-panel panel">${icon("lock")}<strong>私人收藏</strong><p>作品只會儲存在你的展示帳戶圖鑑中。</p><button class="button button-primary button-wide" type="submit" ${state.saving ? "disabled" : ""}>${state.saving ? "正在保存…" : editing ? "儲存修改" : "保存至我的收藏"}</button><button class="button button-quiet button-wide" type="button" data-action="cancel-edit">取消</button></div>
-        </aside>
-      </form>
-    </section>`;
+  return `<section class="form-page"><div class="form-page-heading"><button class="back-button" type="button" data-action="cancel-edit">${icon("back")}返回</button><p class="eyebrow">COLLECTION DETAILS</p><h1>${editing ? "編輯作品" : "手動新增作品"}</h1><p class="muted">作品名稱為必填，其他資訊及圖片都可依需要補充。</p></div>
+    <form id="artwork-form" class="edit-layout"><div class="edit-main panel">${state.formError ? `<p class="form-error form-error-box" role="alert">${escapeHtml(state.formError)}</p>` : ""}<div class="form-section-heading"><span class="section-number">01</span><div><h2>作品資料</h2><p>直接輸入你知道的內容；不必使用圖片辨識。</p></div></div>
+      <div class="image-picker-row"><input class="visually-hidden" id="artwork-image-input" type="file" accept="image/jpeg,image/png,image/webp" /><div class="image-picker-preview">${image ? artworkImage({ ...draft, displayImageUrl: image }, "edit-preview-image") : `${icon("collection")}<span>沒有圖片也可以保存作品</span>`}</div><div><button class="button button-secondary" type="button" data-action="pick-artwork-image">${icon("plus")}${image ? "更換圖片" : "選擇圖片"}</button>${state.selectedPreviewUrl ? '<button class="text-button" type="button" data-action="clear-image">移除新圖片</button>' : ""}<p class="muted small-copy">選填，JPG、PNG 或 WebP，最大 10 MB。</p></div></div>
+      <div class="form-grid">${field("作品名稱", "titleZh", draft.titleZh, { required: true, placeholder: "例如：星夜" })}${field("原文名稱", "titleOriginal", draft.titleOriginal, { placeholder: "Artwork title" })}${field("藝術家", "artistZh", draft.artistZh, { placeholder: "中文姓名" })}${field("藝術家原文", "artistOriginal", draft.artistOriginal, { placeholder: "Artist name" })}${field("創作年代／時期", "creationPeriod", draft.creationPeriod, { placeholder: "例如：1889" })}${field("媒材", "medium", draft.medium, { placeholder: "例如：油彩、畫布" })}${field("風格標籤", "styles", (draft.styles || []).join("，"), { placeholder: "以逗號分隔，例如：後印象派、風景畫", wide: true })}${field("作品摘要", "summaryZh", draft.summaryZh, { placeholder: "簡短描述作品", rows: 3, wide: true })}${field("詳細介紹", "detailsZh", draft.detailsZh, { placeholder: "補充作品背景、故事或你的觀察", rows: 4, wide: true })}</div>${renderArtworkLookup(state)}
+      <div class="form-section-heading visit-heading"><span class="section-number">02</span><div><h2>參觀紀錄</h2><p>選填；展覽名稱從已建立的展覽中選擇。</p></div></div><div class="form-grid">${renderArtworkExhibitionSelect(state, draft)}${field("參觀日期", "visitDate", draft.visitDate, { type: "date" })}${field("地點／場館", "venue", draft.venue, { placeholder: "例如：美術館名稱" })}${field("城市或地點", "location", draft.location, { placeholder: "例如：臺北" })}${field("個人備註", "notes", draft.notes, { placeholder: "記下當時的感受", rows: 3, wide: true })}</div>
+    </div><aside class="edit-aside"><div class="save-panel panel">${icon("lock")}<strong>私人作品圖鑑</strong><p>目前作品資料保存在這個瀏覽器中。儲存後可從作品詳情使用 Gemini AI 問答。</p><button class="button button-primary button-wide" type="submit" ${state.saving ? "disabled" : ""}>${state.saving ? "正在保存…" : editing ? "儲存修改" : "保存作品"}</button><button class="button button-quiet button-wide" type="button" data-action="cancel-edit">取消</button></div></aside></form></section>`;
+}
+
+function renderAssistant(state, item) {
+  const modes = [["question", "詢問作品"], ["artworkBackground", "作品背景"], ["artistBackground", "畫家背景"]];
+  const messages = state.assistantMessages || [];
+  return `<section class="assistant-panel panel" aria-labelledby="assistant-heading"><div class="assistant-heading"><span class="assistant-mark">${icon("sparkle")}</span><div><p class="eyebrow">ARTLENS AI</p><h2 id="assistant-heading">和 AI 一起讀作品</h2><p>點選作品或畫家背景即可取得介紹；也可輸入自訂問題。Gemini 會參考目前作品資料回答。</p></div></div>
+    <div class="assistant-modes" role="group" aria-label="AI 問答主題">${modes.map(([mode, label]) => `<button type="button" class="assistant-mode ${state.assistantMode === mode ? "active" : ""}" data-action="assistant-mode" data-mode="${mode}" aria-pressed="${state.assistantMode === mode}" ${state.assistantBusy ? "disabled" : ""}>${label}</button>`).join("")}</div>${state.formError ? `<p class="form-error form-error-box" role="alert">${escapeHtml(state.formError)}</p>` : ""}
+    <div class="assistant-messages" aria-live="polite">${messages.length ? messages.map((message) => `<article class="assistant-message ${message.role === "user" ? "user-message" : message.role === "error" ? "error-message" : "ai-message"}"><strong>${message.role === "user" ? "你" : message.role === "error" ? "連線提示" : "ArtLens AI"}</strong><p>${escapeHtml(message.text)}</p></article>`).join("") : `<p class="assistant-empty">例如：「這幅畫的夜空為什麼有旋轉的筆觸？」</p>`}${state.assistantBusy ? '<div class="assistant-message ai-message assistant-thinking" role="status"><strong>ArtLens AI</strong><p>正在整理回答…</p></div>' : ""}</div>
+    <form id="assistant-form" class="assistant-form"><label class="visually-hidden" for="assistant-question">輸入想詢問的內容</label><textarea id="assistant-question" rows="2" maxlength="1200" placeholder="輸入你想了解的內容…">${escapeHtml(state.assistantQuestion || "")}</textarea><button class="button button-primary" type="submit" ${state.assistantBusy ? "disabled" : ""}>${state.assistantBusy ? "回答中…" : "送出問題"}${icon("arrow")}</button></form>${state.assistantConfigured === false ? '<p class="form-error form-error-box" role="status">Gemini 問答尚未啟用：請在 Firebase App Check 設定 reCAPTCHA Enterprise，並填入 Firebase 設定中的 site key。</p>' : ""}<div class="assistant-notice">${icon("lock")}<span>送出後，問題與目前頁面的作品資料會傳送至 Firebase AI Logic／Gemini 以產生回答。作品圖片不會傳送。AI 內容可能有誤，重要資料請再查證。</span></div>
+    ${messages.length ? `<button class="text-button clear-chat" type="button" data-action="clear-assistant">清除對話紀錄</button>` : ""}</section>`;
 }
 
 function renderDetail(state) {
   const item = state.currentArtwork;
-  if (!item) return `<section class="empty-state panel"><h1>找不到這筆收藏</h1><button class="button button-primary" data-action="navigate" data-view="collection" type="button">返回我的收藏</button></section>`;
-  return `
-    <section class="detail-page">
-      <div class="result-topline"><button class="back-button" type="button" data-action="navigate" data-view="collection">${icon("back")}返回我的收藏</button><div class="detail-actions"><button class="button button-secondary" type="button" data-action="edit-artwork" data-id="${escapeHtml(item.id)}">${icon("edit")}編輯</button><button class="button button-danger-quiet" type="button" data-action="confirm-delete">${icon("trash")}刪除</button></div></div>
-      ${state.confirmDelete ? `<div class="confirm-banner" role="alert"><div><strong>確定刪除這筆收藏？</strong><span>作品資料與對應圖片會一併移除。</span></div><button class="button button-quiet" type="button" data-action="cancel-delete">取消</button><button class="button button-danger" type="button" data-action="delete-artwork">確認刪除</button></div>` : ""}
-      <div class="detail-layout">
-        <div class="detail-visual">${artworkImage({ ...item, displayImageUrl: state.detailImageUrl || item.imageUrl }, "detail-image")}<span>${item.isDemo ? "展示資料 · 示意圖" : "私人收藏"}</span></div>
-        <article class="detail-content">
-          <p class="eyebrow">ARTWORK RECORD</p><h1>${escapeHtml(item.titleZh)}</h1><p class="detail-original">${escapeHtml(item.titleOriginal || "原文名稱未填")}</p><p class="detail-artist">${escapeHtml(item.artistOriginal || item.artistZh || "藝術家未填")} ${item.creationPeriod ? `· ${escapeHtml(item.creationPeriod)}` : ""}</p>
-          <div class="tag-list">${(item.styles || []).map((style) => `<span>${escapeHtml(style)}</span>`).join("")}${item.medium ? `<span>${escapeHtml(item.medium)}</span>` : ""}</div>
-          ${item.summaryZh ? `<section class="prose-block"><h2>作品摘要</h2><p>${escapeHtml(item.summaryZh)}</p></section>` : ""}
-          ${item.detailsZh ? `<section class="prose-block"><h2>作品介紹</h2><p>${escapeHtml(item.detailsZh)}</p></section>` : ""}
-          ${item.visualAnalysisZh ? `<section class="prose-block ai-prose">${icon("sparkle")}<div><h2>AI 視覺觀察</h2><p>${escapeHtml(item.visualAnalysisZh)}</p></div></section>` : ""}
-          <section class="prose-block source-block"><h2>參考來源 <span class="verification-label inline">${item.sourceStatus === "sourced" ? "已附來源" : item.sourceStatus === "partial" ? "部分附來源" : "未核實"}</span></h2>${renderSourceLinks(item.sources)}</section>
-          <section class="visit-record"><p class="eyebrow">VISIT RECORD</p><h2>參觀紀錄</h2><dl><div><dt>參觀日期</dt><dd>${escapeHtml(item.visitDate || "尚未記錄")}</dd></div><div><dt>地點</dt><dd>${escapeHtml([item.venue, item.location].filter(Boolean).join(" · ") || "尚未記錄")}</dd></div><div><dt>展覽</dt><dd>${escapeHtml(item.exhibition || "尚未記錄")}</dd></div></dl>${item.notes ? `<p class="personal-note">${escapeHtml(item.notes)}</p>` : ""}</section>
-        </article>
-      </div>
-    </section>`;
+  if (!item) return `<section class="empty-state panel"><h1>找不到這筆作品</h1><button class="button button-primary" data-action="navigate" data-view="collection" type="button">返回我的作品</button></section>`;
+  const exhibition = state.exhibitions?.find((entry) => entry.id === item.exhibitionId);
+  const exhibitionName = exhibition?.title || item.exhibition || "尚未記錄";
+  return `<section class="detail-page"><div class="result-topline"><button class="back-button" type="button" data-action="navigate" data-view="collection">${icon("back")}返回我的作品</button><div class="detail-actions"><button class="button button-secondary" type="button" data-action="edit-artwork" data-id="${escapeHtml(item.id)}">${icon("edit")}編輯</button><button class="button button-danger-quiet" type="button" data-action="confirm-delete-artwork">${icon("trash")}刪除</button></div></div>
+    ${state.confirmDeleteArtwork ? `<div class="confirm-banner" role="alert"><div><strong>確定刪除這筆作品？</strong><span>作品資料與對應圖片會一併移除。</span></div><button class="button button-quiet" type="button" data-action="cancel-delete-artwork">取消</button><button class="button button-danger" type="button" data-action="delete-artwork">確認刪除</button></div>` : ""}
+    <div class="detail-layout"><div class="detail-visual">${artworkImage({ ...item, displayImageUrl: state.detailImageUrl || item.displayImageUrl || item.imageUrl }, "detail-image")}<span>${item.isDemo ? "展示資料" : "私人作品記錄"}</span></div><article class="detail-content"><p class="eyebrow">ARTWORK RECORD</p><h1>${escapeHtml(item.titleZh)}</h1><p class="detail-original">${escapeHtml(item.titleOriginal || "原文名稱未填")}</p><p class="detail-artist">${escapeHtml(item.artistOriginal || item.artistZh || "藝術家未填")}${item.creationPeriod ? ` · ${escapeHtml(item.creationPeriod)}` : ""}</p><div class="tag-list">${(item.styles || []).map((style) => `<span>${escapeHtml(style)}</span>`).join("")}${item.medium ? `<span>${escapeHtml(item.medium)}</span>` : ""}</div>${item.summaryZh ? `<section class="prose-block"><h2>作品摘要</h2><p>${escapeHtml(item.summaryZh)}</p></section>` : ""}${item.detailsZh ? `<section class="prose-block"><h2>作品介紹</h2><p>${escapeHtml(item.detailsZh)}</p></section>` : ""}
+      <section class="visit-record"><p class="eyebrow">VISIT RECORD</p><h2>參觀紀錄</h2><dl><div><dt>參觀日期</dt><dd>${escapeHtml(item.visitDate || "尚未記錄")}</dd></div><div><dt>地點</dt><dd>${escapeHtml([item.venue, item.location].filter(Boolean).join(" · ") || "尚未記錄")}</dd></div><div><dt>展覽</dt><dd>${exhibition?.id ? `<button class="inline-link" type="button" data-action="open-exhibition" data-id="${escapeHtml(exhibition.id)}">${escapeHtml(exhibitionName)} ${icon("arrow")}</button>` : escapeHtml(exhibitionName)}</dd></div></dl>${item.notes ? `<p class="personal-note">${escapeHtml(item.notes)}</p>` : ""}</section>
+    </article></div>${renderAssistant(state, item)}</section>`;
+}
+
+function renderExhibitions(state) {
+  const items = state.exhibitions || [];
+  return `<section class="page-heading"><div><p class="eyebrow">EXHIBITION JOURNAL</p><h1>展覽與心得</h1><p class="page-lead">整理看過的展覽，並把每個展覽中的作品集中在一起。</p></div><button class="button button-primary add-button" type="button" data-action="new-exhibition">${icon("plus")}新增展覽</button></section><section class="exhibition-grid exhibition-list">${items.length ? items.map((item) => renderExhibitionCard(item, state)).join("") : `<div class="empty-state exhibition-empty">${icon("exhibition")}<h2>還沒有展覽紀錄</h2><p>新增展覽名稱、參觀日期、評分和心得，日後可以回顧每次藝術體驗。</p><button class="button button-primary" type="button" data-action="new-exhibition">新增展覽紀錄</button></div>`}</section>`;
+}
+
+function renderExhibitionDetail(state) {
+  const item = state.currentExhibition;
+  if (!item) return `<section class="empty-state panel"><h1>找不到這筆展覽</h1><button class="button button-primary" data-action="navigate" data-view="exhibitions" type="button">返回展覽與心得</button></section>`;
+  const artworks = (state.allArtworks || []).filter((artwork) => belongsToExhibition(artwork, item));
+  return `<section class="detail-page exhibition-detail-page"><div class="result-topline"><button class="back-button" type="button" data-action="navigate" data-view="exhibitions">${icon("back")}返回展覽與心得</button><div class="detail-actions"><button class="button button-secondary" type="button" data-action="edit-exhibition" data-id="${escapeHtml(item.id)}">${icon("edit")}編輯展覽</button><button class="button button-danger-quiet" type="button" data-action="confirm-delete-exhibition">${icon("trash")}刪除</button></div></div>${state.confirmDeleteExhibition ? `<div class="confirm-banner" role="alert"><div><strong>確定刪除此展覽紀錄？</strong><span>關聯作品會保留，並解除與此展覽的連結。</span></div><button class="button button-quiet" type="button" data-action="cancel-delete-exhibition">取消</button><button class="button button-danger" type="button" data-action="delete-exhibition">確認刪除</button></div>` : ""}<section class="exhibition-detail-summary panel"><p class="eyebrow">EXHIBITION JOURNAL</p><h1>${escapeHtml(item.title)}</h1><p class="exhibition-venue">${escapeHtml([item.venue, item.location].filter(Boolean).join(" · ") || "地點未記錄")}${item.visitDate ? ` · 參觀 ${escapeHtml(item.visitDate)}` : ""}</p><div class="exhibition-rating">${renderStars(item.rating)}<span>${item.rating ? `${item.rating}.0 / 5` : "尚未評分"}</span></div>${item.description ? `<p class="exhibition-description">${escapeHtml(item.description)}</p>` : ""}${item.review ? `<div class="exhibition-detail-review"><h2>參觀心得</h2><p>${escapeHtml(item.review)}</p></div>` : ""}</section><section class="recent-section exhibition-artworks-section"><div class="section-heading"><div><p class="eyebrow">ARTWORKS IN THIS EXHIBITION</p><h2>展覽中的作品 <span class="count-badge">${artworks.length}</span></h2></div><button class="button button-secondary" type="button" data-action="new-artwork">${icon("plus")}新增作品</button></div><div class="artwork-grid collection-grid">${artworks.length ? artworks.map(renderArtworkCard).join("") : `<div class="empty-state">${icon("collection")}<h2>這個展覽還沒有作品</h2><p>新增作品時選擇此展覽，作品就會集中顯示在這裡。</p><button class="button button-primary" type="button" data-action="new-artwork">新增作品</button></div>`}</div></section></section>`;
+}
+
+function renderExhibitionEdit(state) {
+  const draft = state.draft || {};
+  const editing = Boolean(draft.id);
+  return `<section class="form-page"><div class="form-page-heading"><button class="back-button" type="button" data-action="cancel-edit">${icon("back")}返回展覽與心得</button><p class="eyebrow">EXHIBITION JOURNAL</p><h1>${editing ? "編輯展覽心得" : "新增展覽心得"}</h1><p class="muted">記下展覽資訊與你的參觀感受。</p></div>${state.confirmDeleteExhibition ? `<div class="confirm-banner" role="alert"><div><strong>確定刪除此展覽紀錄？</strong><span>這項評分與心得將從本機移除。</span></div><button class="button button-quiet" type="button" data-action="cancel-delete-exhibition">取消</button><button class="button button-danger" type="button" data-action="delete-exhibition">確認刪除</button></div>` : ""}
+    <form id="exhibition-form" class="edit-layout exhibition-form-layout"><div class="edit-main panel">${state.formError ? `<p class="form-error form-error-box" role="alert">${escapeHtml(state.formError)}</p>` : ""}<div class="form-section-heading"><span class="section-number">01</span><div><h2>展覽資料</h2><p>展覽名稱必填，其他內容可選填。</p></div></div><div class="form-grid">${field("展覽名稱", "title", draft.title, { required: true, placeholder: "例如：印象派的光與色彩" })}${field("展覽場館", "venue", draft.venue, { placeholder: "例如：國立美術館" })}${field("城市或地點", "location", draft.location, { placeholder: "例如：臺中" })}${field("參觀日期", "visitDate", draft.visitDate, { type: "date" })}${field("展覽開始日期", "startDate", draft.startDate, { type: "date" })}${field("展覽結束日期", "endDate", draft.endDate, { type: "date" })}${field("展覽簡介", "description", draft.description, { placeholder: "展覽主題或印象", rows: 3, wide: true })}</div><div class="form-section-heading visit-heading"><span class="section-number">02</span><div><h2>評分與心得</h2><p>評分可留白；心得最多 5,000 字。</p></div></div><fieldset class="rating-picker"><legend>整體評分</legend><div class="rating-options">${[1, 2, 3, 4, 5].map((star) => `<label class="${Number(draft.rating) >= star ? "filled" : ""}"><input type="radio" name="rating" value="${star}" ${Number(draft.rating) === star ? "checked" : ""} /><span aria-label="${star} 顆星">★</span></label>`).join("")}<label class="rating-clear"><input type="radio" name="rating" value="" ${!draft.rating ? "checked" : ""} /><span>不評分</span></label></div></fieldset><div class="form-grid">${field("參觀心得", "review", draft.review, { placeholder: "記下最喜歡的作品、展覽動線或參觀感受…", rows: 7, wide: true, maxLength: 5000 })}</div></div><aside class="edit-aside"><div class="save-panel panel">${icon("exhibition")}<strong>保存展覽心得</strong><p>評分與心得會和展覽資料一起保存在目前瀏覽器。</p><button class="button button-primary button-wide" type="submit" ${state.saving ? "disabled" : ""}>${state.saving ? "正在保存…" : editing ? "儲存修改" : "儲存展覽紀錄"}</button><button class="button button-quiet button-wide" type="button" data-action="cancel-edit">取消</button>${editing ? `<button class="button button-danger-quiet button-wide" type="button" data-action="confirm-delete-exhibition">${icon("trash")}刪除此紀錄</button>` : ""}</div></aside></form></section>`;
 }
 
 function renderAccount(state) {
-  const user = state.user;
-  return `
-    <section class="page-heading"><div><p class="eyebrow">ACCOUNT</p><h1>帳戶設定</h1><p class="page-lead">查看目前登入狀態與資料保存方式。</p></div></section>
-    <section class="account-layout">
-      <div class="account-card panel"><div class="account-profile">${avatar(user)}<div><span class="eyebrow">展示帳戶</span><h2>${escapeHtml(user.displayName)}</h2><p>${escapeHtml(user.email)}</p></div></div><div class="account-divider"></div><div class="account-row"><span>登入方式</span><strong>模擬 Google 登入</strong></div><div class="account-row"><span>收藏數量</span><strong>${state.allArtworks.length} 件</strong></div><button class="button button-secondary" type="button" data-action="logout">登出展示帳戶</button></div>
-      <aside class="account-note panel">${icon("lock")}<h2>你的資料只在這個瀏覽器保存</h2><p>此階段使用本機模擬服務：作品資訊存在瀏覽器儲存空間，圖片存在 IndexedDB。清除網站資料會移除本機收藏。正式版串接 Firebase 後，才會改為 Google 登入與私人雲端儲存。</p><span class="mock-badge">前端模擬模式</span></aside>
-    </section>`;
+  const user = state.user || {};
+  return `<section class="page-heading"><div><p class="eyebrow">ACCOUNT</p><h1>帳戶設定</h1><p class="page-lead">查看目前登入狀態與資料保存方式。</p></div></section><section class="account-layout"><div class="account-card panel"><div class="account-profile">${avatar(user)}<div><span class="eyebrow">Google 帳戶</span><h2>${escapeHtml(user.displayName || "ArtLens 會員")}</h2><p>${escapeHtml(user.email || "")}</p></div></div><div class="account-divider"></div><div class="account-row"><span>登入方式</span><strong>Firebase Authentication · Google</strong></div><div class="account-row"><span>作品數量</span><strong>${state.allArtworks?.length || 0} 件</strong></div><div class="account-row"><span>展覽紀錄</span><strong>${state.exhibitions?.length || 0} 筆</strong></div><button class="button button-secondary" type="button" data-action="logout">登出 Google 帳戶</button></div><aside class="account-note panel">${icon("lock")}<h2>目前資料保存在本機</h2><p>登入使用 Firebase Authentication。作品與展覽紀錄使用瀏覽器儲存空間，圖片存在 IndexedDB。清除網站資料會移除這個瀏覽器的收藏。Gemini 問答使用 Firebase AI Logic；提問與目前作品文字資料會傳送給生成式 AI 服務。</p><span class="mock-badge">瀏覽器本機資料</span></aside></section>`;
 }
 
 export function renderApp(state) {
-  if (state.view === "login") return renderLogin();
+  if (state.view === "login") return renderLogin(state);
   let content = "";
   if (state.view === "home") content = renderHome(state);
-  if (state.view === "recognition") content = renderRecognition(state);
   if (state.view === "collection") content = renderCollection(state);
   if (state.view === "edit") content = renderEdit(state);
   if (state.view === "detail") content = renderDetail(state);
+  if (state.view === "exhibitions") content = renderExhibitions(state);
+  if (state.view === "exhibition-detail") content = renderExhibitionDetail(state);
+  if (state.view === "exhibition-edit") content = renderExhibitionEdit(state);
   if (state.view === "account") content = renderAccount(state);
   return renderShell(state, content);
 }

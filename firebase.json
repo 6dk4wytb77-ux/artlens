@@ -1,1 +1,14 @@
-{}
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "ArtLens AI",
+        "supportEmail": "hhcspeed@gmail.com",
+        "authorizedRedirectUris": [
+          "https://artlens-24dc6.firebaseapp.com/__/auth/handler",
+          "http://localhost"
+        ]
+      }
+    }
+  }
+}

@@ -1,56 +1,117 @@
-import { DEMO_USER } from "./data/demoArtworks.js";
 import { filterArtworks, normalizeArtworkInput, validateArtwork, validateImageFile } from "./domain/artwork.js";
+import { artworkVisitDetailsFromExhibition, belongsToExhibition, normalizeExhibitionInput, validateExhibition } from "./domain/exhibition.js";
 import { createArtworkRepository } from "./services/localArtworkRepository.js";
-import { createMockAuthService } from "./services/mockAuthService.js";
-import { recognizeArtwork } from "./services/mockRecognitionService.js";
+import { createExhibitionRepository } from "./services/localExhibitionRepository.js";
+import { createFirebaseAuthService, getGoogleAuthErrorMessage } from "./services/firebaseAuthService.js";
+import { askArtworkAssistant, isArtworkAssistantConfigured } from "./services/firebaseArtworkAssistant.js";
 import { renderApp } from "./ui/templates.js";
 
 const emptyFilters = () => ({ query: "", visitMonth: "", period: "", style: "" });
+const assistantDefaultPrompt = (mode) => ({
+  artworkBackground: "請介紹這件作品的創作背景、時代脈絡與主題。",
+  artistBackground: "請介紹這位畫家的生平、創作特色與藝術史位置。"
+}[mode] || "");
 
 export class ArtLensApp {
-  constructor(root, { authService = createMockAuthService(), artworkRepository = createArtworkRepository(), recognitionService = recognizeArtwork } = {}) {
+  constructor(root, {
+    authService = createFirebaseAuthService(),
+    artworkRepository = createArtworkRepository(),
+    exhibitionRepository = createExhibitionRepository(),
+    assistant = askArtworkAssistant
+  } = {}) {
     this.root = root;
     this.authService = authService;
     this.artworkRepository = artworkRepository;
-    this.recognitionService = recognitionService;
+    this.exhibitionRepository = exhibitionRepository;
+    this.assistant = assistant;
     this.state = {
       user: null,
       view: "login",
+      loginBusy: false,
+      loginError: "",
       firebaseStatus: null,
       allArtworks: [],
       recentArtworks: [],
       filteredArtworks: [],
+      exhibitions: [],
       filters: emptyFilters(),
       selectedFile: null,
       selectedPreviewUrl: "",
-      recognition: null,
-      recognitionError: "",
-      recognizing: false,
-      selectedCandidateIndex: 0,
       draft: null,
       currentArtwork: null,
+      currentExhibition: null,
+      returnView: "home",
+      exhibitionReturnView: "exhibitions",
+      resumeArtworkDraft: null,
       detailImageUrl: "",
       detailImageObjectUrl: "",
       artworkImageUrls: [],
+      assistantMode: "question",
+      assistantConfigured: isArtworkAssistantConfigured(),
+      assistantQuestion: "",
+      assistantMessages: [],
+      assistantBusy: false,
+      artworkLookupQuestion: "",
+      artworkLookupAnswer: "",
+      artworkLookupError: "",
+      artworkLookupNotice: "",
+      artworkLookupBusy: false,
       formError: "",
-      homeError: "",
       saving: false,
-      confirmDelete: false,
+      confirmDeleteArtwork: false,
+      confirmDeleteExhibition: false,
       toast: null
     };
     this.toastTimer = null;
   }
 
   async start() {
-    this.state.user = this.authService.getCurrentUser();
+    try {
+      this.state.user = await this.authService.getCurrentUser();
+    } catch {
+      this.state.loginError = "無法初始化 Firebase Authentication。請確認網路連線後重新載入。";
+    }
     if (this.state.user) {
-      await this.refreshArtworks();
+      await this.refreshWorkspace();
       this.state.view = "home";
     }
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
     this.root.addEventListener("input", (event) => this.handleInput(event));
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
+    if (typeof this.authService.onAuthStateChanged === "function") {
+      try {
+        this.authUnsubscribe = await this.authService.onAuthStateChanged(
+          (user) => { void this.syncAuthUser(user); },
+          () => {
+            this.state.loginError = "登入狀態同步失敗，請重新載入頁面。";
+            this.render();
+          }
+        );
+      } catch {
+        if (!this.state.loginError) this.state.loginError = "無法連線至 Firebase Authentication。請確認網路連線後重新載入。";
+      }
+    }
+    this.render();
+  }
+
+  async syncAuthUser(user) {
+    if ((user?.uid || null) === (this.state.user?.uid || null)) return;
+    this.state.user = user || null;
+    this.state.loginError = "";
+    if (user) {
+      this.state.view = "home";
+      await this.refreshWorkspace();
+    } else {
+      this.clearPendingImage();
+      this.revokeDetailImage();
+      this.state.view = "login";
+      this.state.allArtworks = [];
+      this.state.recentArtworks = [];
+      this.state.filteredArtworks = [];
+      this.state.exhibitions = [];
+      this.state.assistantMessages = [];
+    }
     this.render();
   }
 
@@ -61,6 +122,10 @@ export class ArtLensApp {
   setFirebaseStatus(status) {
     this.state.firebaseStatus = status;
     if (this.state.view !== "login") this.render();
+  }
+
+  async refreshWorkspace() {
+    await Promise.all([this.refreshArtworks(), this.refreshExhibitions()]);
   }
 
   async refreshArtworks() {
@@ -84,6 +149,11 @@ export class ArtLensApp {
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
       .slice(0, 3);
     this.applyFilters();
+  }
+
+  async refreshExhibitions() {
+    if (!this.state.user) return;
+    this.state.exhibitions = await this.exhibitionRepository.list(this.state.user.uid);
   }
 
   applyFilters() {
@@ -110,36 +180,83 @@ export class ArtLensApp {
     if (this.state.selectedPreviewUrl) URL.revokeObjectURL(this.state.selectedPreviewUrl);
     this.state.selectedPreviewUrl = "";
     this.state.selectedFile = null;
-    this.state.recognition = null;
-    this.state.recognitionError = "";
-    this.state.selectedCandidateIndex = 0;
-    this.state.draft = null;
   }
 
   async navigate(view) {
     if (!this.state.user) return;
-    const leavesRecognition = ["home", "collection", "account"].includes(view) && ["recognition", "edit"].includes(this.state.view) && this.state.selectedFile;
-    if (leavesRecognition) this.clearPendingImage();
-    this.state.homeError = "";
+    if (this.state.selectedFile && ["edit", "exhibition-edit"].includes(this.state.view)) this.clearPendingImage();
+    if (["home", "collection", "exhibitions", "exhibition-detail", "account"].includes(view)) {
+      this.state.currentArtwork = null;
+      this.state.currentExhibition = null;
+      this.state.draft = null;
+      this.state.assistantMessages = [];
+      this.state.resumeArtworkDraft = null;
+      this.state.exhibitionReturnView = "exhibitions";
+    }
     this.state.formError = "";
-    this.state.confirmDelete = false;
-    if (["home", "collection", "account"].includes(view)) this.state.currentArtwork = null;
+    this.state.confirmDeleteArtwork = false;
+    this.state.confirmDeleteExhibition = false;
     this.revokeDetailImage();
-    if (view === "collection" || view === "home" || view === "account") await this.refreshArtworks();
+    if (["home", "collection", "exhibitions", "exhibition-detail", "account"].includes(view)) await this.refreshWorkspace();
     if (view === "collection") this.state.filters = emptyFilters();
     this.state.view = view;
+    this.render();
+  }
+
+  beginArtworkEdit(exhibitionId = "") {
+    this.clearPendingImage();
+    this.state.returnView = this.state.view === "collection" ? "collection" : this.state.view === "exhibition-detail" ? "exhibition-detail" : "home";
+    const exhibition = this.state.exhibitions.find((item) => item.id === exhibitionId);
+    this.state.draft = {
+      styles: [],
+      exhibitionId: exhibition?.id || "",
+      exhibition: exhibition?.title || "",
+      ...(exhibition ? artworkVisitDetailsFromExhibition(exhibition) : {})
+    };
+    this.state.currentArtwork = null;
+    this.state.formError = "";
+    this.state.artworkLookupQuestion = "";
+    this.state.artworkLookupAnswer = "";
+    this.state.artworkLookupError = "";
+    this.state.artworkLookupNotice = "";
+    this.state.view = "edit";
+    this.render();
+  }
+
+  beginExhibitionEdit(exhibition = null) {
+    this.state.exhibitionReturnView = this.state.view === "edit" ? "edit" : this.state.view === "exhibition-detail" ? "exhibition-detail" : "exhibitions";
+    if (this.state.exhibitionReturnView === "edit") {
+      const form = this.root.querySelector("#artwork-form");
+      if (form) this.state.draft = normalizeArtworkInput(new FormData(form), this.state.draft || {});
+    }
+    this.state.resumeArtworkDraft = this.state.exhibitionReturnView === "edit" ? this.state.draft : null;
+    this.state.currentExhibition = exhibition;
+    this.state.draft = exhibition ? { ...exhibition } : {};
+    this.state.formError = "";
+    this.state.confirmDeleteExhibition = false;
+    this.state.view = "exhibition-edit";
     this.render();
   }
 
   async handleClick(event) {
     const target = event.target.closest("[data-action]");
     if (!target) return;
-    const { action, view, id } = target.dataset;
+    const { action, view, id, mode } = target.dataset;
 
     if (action === "login") {
-      this.state.user = await this.authService.signInWithGoogle();
-      await this.refreshArtworks();
-      this.state.view = "home";
+      if (this.state.loginBusy) return;
+      this.state.loginBusy = true;
+      this.state.loginError = "";
+      this.render();
+      try {
+        this.state.user = await this.authService.signInWithGoogle();
+        await this.refreshWorkspace();
+        this.state.view = "home";
+      } catch (error) {
+        this.state.loginError = getGoogleAuthErrorMessage(error);
+      } finally {
+        this.state.loginBusy = false;
+      }
       this.render();
       return;
     }
@@ -149,101 +266,74 @@ export class ArtLensApp {
     if (action === "logout") {
       this.clearPendingImage();
       this.revokeDetailImage();
-      await this.authService.signOut();
-      this.state.user = null;
-      this.state.view = "login";
-      this.state.allArtworks = [];
-      this.render();
+      try {
+        await this.authService.signOut();
+        this.state.user = null;
+        this.state.view = "login";
+        this.state.allArtworks = [];
+        this.state.recentArtworks = [];
+        this.state.filteredArtworks = [];
+        this.state.exhibitions = [];
+        this.state.assistantMessages = [];
+        this.render();
+      } catch {
+        this.flash("登出失敗，請稍後再試。", "error");
+      }
       return;
     }
-    if (action === "pick-camera" || action === "pick-file") {
-      this.root.querySelector(action === "pick-camera" ? "#camera-input" : "#file-input")?.click();
+    if (action === "new-artwork") return this.beginArtworkEdit(this.state.view === "exhibition-detail" ? this.state.currentExhibition?.id || "" : "");
+    if (action === "lookup-artwork-info") return this.lookupArtworkInfo();
+    if (action === "apply-artwork-lookup") return this.applyArtworkLookup();
+    if (action === "pick-artwork-image") {
+      this.root.querySelector("#artwork-image-input")?.click();
       return;
     }
     if (action === "clear-image") {
       this.clearPendingImage();
-      this.state.homeError = "";
-      this.render();
-      return;
-    }
-    if (action === "recognize") return this.startRecognition();
-    if (action === "cancel-recognition") {
-      this.clearPendingImage();
-      this.state.view = "home";
-      this.render();
-      return;
-    }
-    if (action === "select-candidate") {
-      this.state.selectedCandidateIndex = Number(target.dataset.index) || 0;
-      this.render();
-      return;
-    }
-    if (action === "choose-candidate") {
-      const candidate = this.state.recognition?.candidates?.[this.state.selectedCandidateIndex];
-      if (!candidate) return;
-      const candidateDraft = { ...candidate };
-      delete candidateDraft.id;
-      delete candidateDraft.keywords;
-      this.state.draft = {
-        ...candidateDraft,
-        visitDate: "",
-        venue: "",
-        location: "",
-        exhibition: "",
-        notes: "",
-        recognitionStatus: this.state.recognition.status,
-        sourceStatus: candidate.sourceStatus || "none"
-      };
-      this.state.currentArtwork = null;
-      this.state.formError = "";
-      this.state.view = "edit";
-      this.render();
-      return;
-    }
-    if (action === "manual-entry" || action === "new-artwork") {
-      if (action === "new-artwork" && !this.state.selectedFile) {
-        await this.navigate("home");
-        this.flash("請先選擇作品照片，再進行辨識或手動輸入。", "notice");
-        return;
-      }
-      this.state.draft = { recognitionStatus: "manual", sourceStatus: "none", sources: [], styles: [] };
-      this.state.currentArtwork = null;
-      this.state.formError = "";
-      this.state.view = "edit";
       this.render();
       return;
     }
     if (action === "cancel-edit") {
       this.state.formError = "";
-      if (this.state.currentArtwork?.id && !this.state.selectedFile) {
-        this.state.view = "detail";
-      } else if (this.state.recognition) {
-        this.state.view = "recognition";
-      } else {
-        this.clearPendingImage();
-        this.state.view = "home";
+      if (this.state.view === "exhibition-edit") {
+        const returnTo = this.state.exhibitionReturnView || "exhibitions";
+        this.state.view = returnTo;
+        this.state.draft = returnTo === "edit" ? this.state.resumeArtworkDraft : null;
+        this.state.resumeArtworkDraft = null;
+        this.state.exhibitionReturnView = "exhibitions";
+        this.render();
+        return;
       }
+      this.clearPendingImage();
+      this.state.draft = null;
+      if (this.state.currentArtwork?.id) this.state.view = "detail";
+      else this.state.view = this.state.returnView || "home";
       this.render();
       return;
     }
     if (action === "open-artwork") return this.openArtwork(id);
     if (action === "edit-artwork") {
       const item = await this.artworkRepository.get(this.state.user.uid, id);
-      if (!item) return this.flash("找不到這筆收藏。", "error");
+      if (!item) return this.flash("找不到這筆作品。", "error");
       this.state.currentArtwork = item;
-      this.state.draft = { ...item, styles: [...(item.styles || [])], sources: [...(item.sources || [])] };
+      this.state.draft = { ...item, styles: [...(item.styles || [])] };
+      this.state.returnView = "detail";
       this.state.formError = "";
+      this.state.artworkLookupQuestion = "";
+      this.state.artworkLookupAnswer = "";
+      this.state.artworkLookupError = "";
+      this.state.artworkLookupNotice = "";
       this.state.view = "edit";
       this.render();
       return;
     }
-    if (action === "confirm-delete") {
-      this.state.confirmDelete = true;
+    if (action === "confirm-delete-artwork") {
+      this.state.confirmDeleteArtwork = true;
       this.render();
       return;
     }
-    if (action === "cancel-delete") {
-      this.state.confirmDelete = false;
+    if (action === "cancel-delete-artwork") {
+      this.state.confirmDeleteArtwork = false;
       this.render();
       return;
     }
@@ -254,24 +344,76 @@ export class ArtLensApp {
       this.render();
       return;
     }
+    if (action === "new-exhibition") return this.beginExhibitionEdit();
+    if (action === "edit-exhibition") {
+      const item = await this.exhibitionRepository.get(this.state.user.uid, id);
+      if (!item) return this.flash("找不到這筆展覽紀錄。", "error");
+      return this.beginExhibitionEdit(item);
+    }
+    if (action === "open-exhibition") return this.openExhibition(id);
+    if (action === "confirm-delete-exhibition") {
+      this.state.confirmDeleteExhibition = true;
+      this.render();
+      return;
+    }
+    if (action === "cancel-delete-exhibition") {
+      this.state.confirmDeleteExhibition = false;
+      this.render();
+      return;
+    }
+    if (action === "delete-exhibition") return this.deleteCurrentExhibition();
+    if (action === "assistant-mode") {
+      if (this.state.assistantBusy) return;
+      this.state.assistantMode = mode;
+      this.state.assistantQuestion = "";
+      this.state.formError = "";
+      if (["artworkBackground", "artistBackground"].includes(mode)) return this.sendAssistantMessage();
+      this.render();
+      return;
+    }
+    if (action === "clear-assistant") {
+      this.state.assistantMessages = [];
+      this.state.assistantQuestion = "";
+      this.render();
+    }
   }
 
   async handleChange(event) {
     const target = event.target;
-    if (target.matches("#camera-input, #file-input")) {
+    if (target.matches?.('input[name="rating"]')) {
+      const rating = Number(target.value) || 0;
+      this.root.querySelectorAll?.(".rating-options > label:not(.rating-clear)").forEach((label, index) => {
+        label.classList.toggle("filled", index < rating);
+      });
+      return;
+    }
+    if (target.id === "field-exhibitionId") {
+      const exhibition = this.state.exhibitions.find((item) => item.id === target.value);
+      if (exhibition) {
+        const values = artworkVisitDetailsFromExhibition(exhibition);
+        const form = this.root.querySelector("#artwork-form");
+        for (const [name, value] of Object.entries(values)) {
+          const control = form?.elements?.namedItem(name) || this.root.querySelector(`[name="${name}"]`);
+          if (control) control.value = value;
+        }
+        this.state.draft = { ...(this.state.draft || {}), exhibitionId: exhibition.id, exhibition: exhibition.title, ...values };
+      }
+      return;
+    }
+    if (target.matches("#artwork-image-input")) {
       const file = target.files?.[0];
       target.value = "";
       if (!file) return;
       const validation = validateImageFile(file);
       if (!validation.valid) {
-        this.state.homeError = validation.error;
+        this.state.formError = validation.error;
         this.render();
         return;
       }
       this.clearPendingImage();
       this.state.selectedFile = file;
       this.state.selectedPreviewUrl = URL.createObjectURL(file);
-      this.state.homeError = "";
+      this.state.formError = "";
       this.render();
       return;
     }
@@ -283,39 +425,56 @@ export class ArtLensApp {
   }
 
   handleInput(event) {
-    if (event.target.id !== "collection-query") return;
-    const inputId = event.target.id;
-    const position = event.target.selectionStart;
-    this.state.filters.query = event.target.value;
-    this.applyFilters();
-    this.render();
-    const next = this.root.querySelector(`#${inputId}`);
-    next?.focus();
-    if (typeof position === "number") next?.setSelectionRange(position, position);
+    if (event.target.id === "collection-query") {
+      const position = event.target.selectionStart;
+      this.state.filters.query = event.target.value;
+      this.applyFilters();
+      this.render();
+      const next = this.root.querySelector("#collection-query");
+      next?.focus();
+      if (typeof position === "number") next?.setSelectionRange(position, position);
+    } else if (event.target.id === "assistant-question") {
+      this.state.assistantQuestion = event.target.value;
+    } else if (event.target.id === "artwork-lookup-question") {
+      this.state.artworkLookupQuestion = event.target.value;
+    }
   }
 
   readFiltersFromControls() {
-    const query = this.root.querySelector("#collection-query")?.value || "";
-    const visitMonth = this.root.querySelector("#collection-month")?.value || "";
-    const period = this.root.querySelector("#collection-period")?.value || "";
-    const style = this.root.querySelector("#collection-style")?.value || "";
-    this.state.filters = { query, visitMonth, period, style };
+    this.state.filters = {
+      query: this.root.querySelector("#collection-query")?.value || "",
+      visitMonth: this.root.querySelector("#collection-month")?.value || "",
+      period: this.root.querySelector("#collection-period")?.value || "",
+      style: this.root.querySelector("#collection-style")?.value || ""
+    };
   }
 
   async handleSubmit(event) {
-    if (event.target.id !== "artwork-form") return;
+    const formId = event.target.id;
+    if (!["artwork-form", "exhibition-form", "assistant-form"].includes(formId)) return;
     event.preventDefault();
+    if (formId === "artwork-form") return this.saveArtwork(event.target);
+    if (formId === "exhibition-form") return this.saveExhibition(event.target);
+    return this.sendAssistantMessage();
+  }
+
+  async saveArtwork(form) {
     if (this.state.saving) return;
-    const formData = new FormData(event.target);
-    const artwork = normalizeArtworkInput(formData, this.state.draft || {});
-    const validation = validateArtwork(artwork);
-    if (!validation.valid) {
-      this.state.formError = validation.error;
+    const artwork = normalizeArtworkInput(new FormData(form), this.state.draft || {});
+    const selectedExhibitionId = artwork.exhibitionId;
+    const selectedExhibition = selectedExhibitionId
+      ? this.state.exhibitions.find((item) => item.id === selectedExhibitionId)
+      : null;
+    if (selectedExhibitionId && !selectedExhibition) {
+      this.state.formError = "選擇的展覽已不存在，請重新選擇。";
       this.render();
       return;
     }
-    if (!this.state.selectedFile && !artwork.imageKey && !artwork.imageUrl) {
-      this.state.formError = "請先選擇作品照片，再保存至圖鑑。";
+    artwork.exhibitionId = selectedExhibition?.id || "";
+    artwork.exhibition = selectedExhibition?.title || "";
+    const validation = validateArtwork(artwork);
+    if (!validation.valid) {
+      this.state.formError = validation.error;
       this.render();
       return;
     }
@@ -323,17 +482,29 @@ export class ArtLensApp {
     this.state.formError = "";
     this.render();
     try {
+      const returnView = this.state.returnView;
       const saved = await this.artworkRepository.save(this.state.user.uid, artwork, this.state.selectedFile);
       this.state.currentArtwork = saved;
       this.state.draft = null;
-      this.state.recognition = null;
       this.state.saving = false;
       this.clearPendingImage();
       await this.refreshArtworks();
-      this.state.view = "detail";
-      await this.resolveDetailImage(saved);
+      this.state.assistantMode = "question";
+      this.state.assistantQuestion = "";
+      this.state.assistantMessages = [];
+      this.state.artworkLookupQuestion = "";
+      this.state.artworkLookupAnswer = "";
+      this.state.artworkLookupError = "";
+      this.state.artworkLookupNotice = "";
+      if (returnView === "exhibition-detail" && saved.exhibitionId === this.state.currentExhibition?.id) {
+        this.state.currentArtwork = null;
+        this.state.view = "exhibition-detail";
+      } else {
+        this.state.view = "detail";
+        await this.resolveDetailImage(saved);
+      }
       this.render();
-      this.flash("作品已保存至你的圖鑑。", "success");
+      this.flash("作品資料已保存。", "success");
     } catch (error) {
       this.state.saving = false;
       this.state.formError = error?.message || "保存失敗，請確認瀏覽器儲存空間後重試。";
@@ -341,26 +512,122 @@ export class ArtLensApp {
     }
   }
 
-  async startRecognition() {
-    const validation = validateImageFile(this.state.selectedFile);
+  async saveExhibition(form) {
+    if (this.state.saving) return;
+    const exhibition = normalizeExhibitionInput(new FormData(form), this.state.draft || {});
+    const validation = validateExhibition(exhibition);
     if (!validation.valid) {
-      this.state.homeError = validation.error;
+      this.state.formError = validation.error;
       this.render();
       return;
     }
-    this.state.recognizing = true;
-    this.state.currentArtwork = null;
-    this.state.recognition = null;
-    this.state.recognitionError = "";
-    this.state.selectedCandidateIndex = 0;
-    this.state.view = "recognition";
+    this.state.saving = true;
+    this.state.formError = "";
     this.render();
     try {
-      this.state.recognition = await this.recognitionService(this.state.selectedFile);
-    } catch {
-      this.state.recognitionError = "模擬辨識服務暫時無法回應，請重試或手動輸入作品資料。";
+      const returnTo = this.state.exhibitionReturnView || "exhibitions";
+      const savedExhibition = await this.exhibitionRepository.save(this.state.user.uid, exhibition);
+      this.state.saving = false;
+      await this.refreshExhibitions();
+      if (returnTo === "edit") {
+        this.state.draft = {
+          ...this.state.resumeArtworkDraft,
+          exhibitionId: savedExhibition.id,
+          exhibition: savedExhibition.title,
+          ...artworkVisitDetailsFromExhibition(savedExhibition)
+        };
+        this.state.resumeArtworkDraft = null;
+        this.state.currentExhibition = null;
+        this.state.view = "edit";
+      } else if (returnTo === "exhibition-detail") {
+        this.state.currentExhibition = await this.exhibitionRepository.get(this.state.user.uid, savedExhibition.id);
+        this.state.draft = null;
+        this.state.view = "exhibition-detail";
+      } else {
+        this.state.currentExhibition = null;
+        this.state.draft = null;
+        this.state.view = "exhibitions";
+      }
+      this.state.exhibitionReturnView = "exhibitions";
+      this.render();
+      this.flash("展覽與心得已保存。", "success");
+    } catch (error) {
+      this.state.saving = false;
+      this.state.formError = error?.message || "展覽紀錄保存失敗，請稍後重試。";
+      this.render();
+    }
+  }
+
+  async lookupArtworkInfo() {
+    if (this.state.artworkLookupBusy) return;
+    const form = this.root.querySelector("#artwork-form");
+    if (!form) return;
+    const artwork = normalizeArtworkInput(new FormData(form), this.state.draft || {});
+    const exhibition = this.state.exhibitions.find((item) => item.id === artwork.exhibitionId);
+    artwork.exhibitionId = exhibition?.id || "";
+    artwork.exhibition = exhibition?.title || "";
+    this.state.draft = artwork;
+
+    const question = this.state.artworkLookupQuestion.trim() ||
+      "請查詢並整理這件作品的基本資料、創作背景與時代脈絡。請明確標示不確定的資訊，不要猜測。";
+    if (!artwork.titleZh && !artwork.titleOriginal && !artwork.artistZh && !artwork.artistOriginal && !this.state.artworkLookupQuestion.trim()) {
+      this.state.artworkLookupError = "請先填入作品名稱或藝術家，或輸入想查詢的問題。";
+      this.render();
+      return;
+    }
+
+    this.state.artworkLookupBusy = true;
+    this.state.artworkLookupError = "";
+    this.state.artworkLookupNotice = "";
+    this.state.artworkLookupAnswer = "";
+    this.render();
+    try {
+      this.state.artworkLookupAnswer = await this.assistant({ artwork, mode: "question", question, history: [] });
+    } catch (error) {
+      this.state.artworkLookupError = error?.message || "AI 查詢失敗，請稍後重試。";
     } finally {
-      this.state.recognizing = false;
+      this.state.artworkLookupBusy = false;
+      this.render();
+    }
+  }
+
+  applyArtworkLookup() {
+    const answer = this.state.artworkLookupAnswer.trim();
+    if (!answer) return;
+    const details = this.root.querySelector("#field-detailsZh");
+    if (!details) return;
+    const current = String(details.value || "").trim();
+    details.value = current ? `${current}\n\n${answer}` : answer;
+    this.state.draft = { ...(this.state.draft || {}), detailsZh: details.value };
+    this.state.artworkLookupAnswer = "";
+    this.state.artworkLookupNotice = "AI 回答已附加至詳細介紹；儲存前仍可編輯。";
+    this.render();
+  }
+
+  async sendAssistantMessage() {
+    if (this.state.assistantBusy || !this.state.currentArtwork) return;
+    const mode = this.state.assistantMode;
+    const question = this.state.assistantQuestion.trim() || assistantDefaultPrompt(mode);
+    if (!question) {
+      this.state.formError = "請先輸入想詢問作品的內容。";
+      this.render();
+      return;
+    }
+    this.state.assistantMessages.push({ role: "user", text: question });
+    this.state.assistantQuestion = "";
+    this.state.assistantBusy = true;
+    this.render();
+    try {
+      const history = this.state.assistantMessages.slice(0, -1);
+      const answer = await this.assistant({ artwork: this.state.currentArtwork, mode, question, history });
+      this.state.assistantMessages.push({ role: "assistant", text: answer });
+    } catch (error) {
+      this.state.assistantMessages.push({
+        role: "error",
+        text: error?.message || "AI 暫時無法回覆，請檢查 Firebase AI Logic 與 App Check 設定後重試。"
+      });
+    } finally {
+      this.state.assistantBusy = false;
       this.render();
     }
   }
@@ -368,12 +635,26 @@ export class ArtLensApp {
   async openArtwork(id) {
     this.revokeDetailImage();
     const item = await this.artworkRepository.get(this.state.user.uid, id);
-    if (!item) return this.flash("找不到這筆收藏。", "error");
+    if (!item) return this.flash("找不到這筆作品。", "error");
     this.state.currentArtwork = item;
-    this.state.confirmDelete = false;
+    this.state.confirmDeleteArtwork = false;
+    this.state.assistantMode = "question";
+    this.state.assistantQuestion = "";
+    this.state.assistantMessages = [];
     this.state.view = "detail";
     this.render();
     await this.resolveDetailImage(item);
+    this.render();
+  }
+
+  async openExhibition(id) {
+    const item = await this.exhibitionRepository.get(this.state.user.uid, id);
+    if (!item) return this.flash("找不到這筆展覽紀錄。", "error");
+    this.state.currentExhibition = item;
+    this.state.currentArtwork = null;
+    this.state.confirmDeleteExhibition = false;
+    this.state.assistantMessages = [];
+    this.state.view = "exhibition-detail";
     this.render();
   }
 
@@ -399,13 +680,35 @@ export class ArtLensApp {
     if (!item) return;
     try {
       await this.artworkRepository.remove(this.state.user.uid, item.id);
-      this.state.confirmDelete = false;
+      this.state.confirmDeleteArtwork = false;
       this.revokeDetailImage();
       this.state.currentArtwork = null;
       await this.refreshArtworks();
       this.state.view = "collection";
       this.render();
-      this.flash("作品與圖片已從本機展示資料移除。", "success");
+      this.flash("作品資料已從本機展示資料移除。", "success");
+    } catch (error) {
+      this.flash(error?.message || "刪除未完成，請稍後重試。", "error");
+    }
+  }
+
+  async deleteCurrentExhibition() {
+    const exhibition = this.state.currentExhibition;
+    if (!exhibition) return;
+    try {
+      const artworks = await this.artworkRepository.list(this.state.user.uid);
+      const linkedArtworks = artworks.filter((artwork) => belongsToExhibition(artwork, exhibition));
+      for (const artwork of linkedArtworks) {
+        await this.artworkRepository.save(this.state.user.uid, { ...artwork, exhibitionId: "", exhibition: "" });
+      }
+      await this.exhibitionRepository.remove(this.state.user.uid, exhibition.id);
+      this.state.confirmDeleteExhibition = false;
+      this.state.currentExhibition = null;
+      this.state.draft = null;
+      await this.refreshWorkspace();
+      this.state.view = "exhibitions";
+      this.render();
+      this.flash("展覽紀錄已刪除。", "success");
     } catch (error) {
       this.flash(error?.message || "刪除未完成，請稍後重試。", "error");
     }

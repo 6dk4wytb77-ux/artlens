@@ -48,11 +48,11 @@ export function normalizeArtworkInput(formData, existing = {}) {
     styles: get("styles").split(/[，,]/).map((item) => item.trim()).filter(Boolean),
     summaryZh: get("summaryZh"),
     detailsZh: get("detailsZh"),
-    visualAnalysisZh: get("visualAnalysisZh"),
     visitDate: get("visitDate"),
     venue: get("venue"),
     location: get("location"),
-    exhibition: get("exhibition"),
+    exhibitionId: get("exhibitionId"),
+    exhibition: "",
     notes: get("notes")
   };
 }
