@@ -97,7 +97,7 @@ export function createFirebaseCloudDataService() {
       bundlePromise = Promise.all([
         connectFirebase(),
         import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`),
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore-pipelines.js`)
+        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore-pipelines.js`).catch(() => null)
       ]).then(([app, firestore, pipelines]) => ({
         db: firestore.getFirestore(app, FIRESTORE_DATABASE_ID),
         firestore,
