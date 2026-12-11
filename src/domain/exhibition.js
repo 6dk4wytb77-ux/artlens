@@ -1,14 +1,15 @@
 export function normalizeExhibitionInput(formData, existing = {}) {
   const get = (name) => String(formData.get(name) || "").trim();
   const ratingValue = get("rating");
+  const current = { ...existing };
+  delete current.startDate;
+  delete current.endDate;
   return {
-    ...existing,
+    ...current,
     title: get("title"),
     venue: get("venue"),
     location: get("location"),
     visitDate: get("visitDate"),
-    startDate: get("startDate"),
-    endDate: get("endDate"),
     description: get("description"),
     rating: ratingValue ? Number(ratingValue) : null,
     review: get("review")
@@ -44,7 +45,7 @@ export function belongsToExhibition(artwork, exhibition) {
 
 export function artworkVisitDetailsFromExhibition(exhibition = {}) {
   return {
-    visitDate: exhibition.visitDate || exhibition.startDate || "",
+    visitDate: exhibition.visitDate || "",
     venue: exhibition.venue || "",
     location: exhibition.location || ""
   };

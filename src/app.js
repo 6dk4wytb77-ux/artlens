@@ -242,6 +242,11 @@ export class ArtLensApp {
     return { ...exhibition, photos };
   }
 
+  captureExhibitionDraft() {
+    const form = this.root.querySelector("#exhibition-form");
+    if (form) this.state.draft = normalizeExhibitionInput(new FormData(form), this.state.draft || {});
+  }
+
   async navigate(view) {
     if (!this.state.user) return;
     if (this.state.selectedFile && ["edit", "exhibition-edit"].includes(this.state.view)) this.clearPendingImage();
@@ -457,11 +462,13 @@ export class ArtLensApp {
       return;
     }
     if (action === "remove-exhibition-photo") {
+      this.captureExhibitionDraft();
       this.state.draft.photos = (this.state.draft.photos || []).filter((photo) => photo.id !== id);
       this.render();
       return;
     }
     if (action === "remove-pending-exhibition-photo") {
+      this.captureExhibitionDraft();
       const photo = this.state.selectedExhibitionFiles.find((item) => item.id === id);
       if (photo) URL.revokeObjectURL(photo.previewUrl);
       this.state.selectedExhibitionFiles = this.state.selectedExhibitionFiles.filter((item) => item.id !== id);
@@ -608,6 +615,7 @@ export class ArtLensApp {
       return;
     }
     if (target.matches("#exhibition-image-input")) {
+      this.captureExhibitionDraft();
       const files = Array.from(target.files || []);
       target.value = "";
       if (!files.length) return;
