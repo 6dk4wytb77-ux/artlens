@@ -1,5 +1,7 @@
 # ArtLens AI
 
+網站：[https://6dk4wytb77-ux.github.io/artlens/](https://6dk4wytb77-ux.github.io/artlens/)
+
 ArtLens AI 是藝術作品與展覽日記 Web Application。使用者可手動建立作品資料（作品圖片為選填），從已建立的展覽清單選擇作品所屬展覽，並在展覽頁集中瀏覽該展覽中的作品。新增作品時可先用 Gemini 查詢作品資料，查看回答後自行選擇是否附加到介紹；儲存後也可在作品詳情提問作品內容、作品背景或畫家背景。系統不提供 AI 圖片辨識。
 
 ## 目前開發狀態
