@@ -2,13 +2,17 @@
 
 網站：[https://6dk4wytb77-ux.github.io/artlens/](https://6dk4wytb77-ux.github.io/artlens/)
 
-ArtLens AI 是藝術作品與展覽日記 Web Application。使用者可手動建立作品資料（作品圖片為選填），從已建立的展覽清單選擇作品所屬展覽，並在展覽頁集中瀏覽該展覽中的作品。新增作品時可先用 Gemini 查詢作品資料，查看回答後自行選擇是否附加到介紹；儲存後也可在作品詳情提問作品內容、作品背景或畫家背景。系統不提供 AI 圖片辨識。
+ArtLens AI 是藝術作品與展覽日記 Web Application。使用者可手動建立作品資料（作品圖片為選填），從已建立的展覽清單選擇作品所屬展覽，並在展覽頁集中瀏覽該展覽中的作品。新增作品時可先用 Gemini 查詢作品資料，查看回答後自行選擇是否附加到介紹；儲存後也可在作品詳情提問作品內容、作品背景或畫家背景。另可回顧觀展旅程、在地圖查看展覽場館、用自訂標籤與主題收藏整理作品，以及建立待看清單並匯出行事曆提醒。系統不提供 AI 圖片辨識。
 
 ## 目前開發狀態
 
 - 前端：HTML、CSS、原生 JavaScript ES modules，支援手機與桌面版面。
 - 作品及展覽 CRUD：目前使用瀏覽器 localStorage／IndexedDB 模擬資料層。
 - 作品與展覽關聯：Artwork 保存 `exhibitionId`；選取展覽會帶入參觀日期、場館及城市，展覽詳情依關聯 ID 群組顯示作品。從作品表單新增展覽後，會帶回表單並自動選取新展覽。
+- 藝術旅程回顧：按年度統計參觀展覽、作品、地點及評分，並顯示每月足跡與常見風格。
+- 觀展地圖：依展覽紀錄的場館／城市顯示可選地點，地圖由 Google Maps 提供；選擇地點會把該文字送至 Google Maps。
+- 自訂整理：作品支援自訂標籤及多個主題收藏；主題可命名、加描述及選色。
+- 待看清單：可記錄展覽、日期、地點、資訊網址及備註，標記已參觀或移回待看；可下載含前一天提醒的 `.ics` 行事曆事件。清單到期提示會在開啟網站時顯示，網站不會在關閉時背景通知。
 - 登入：Firebase Authentication Google provider；登入狀態由 Firebase 持續保存與同步。
 - AI 問答：Firebase AI Logic 已啟用，使用 Firebase App Check 的 reCAPTCHA Enterprise provider 呼叫 Gemini；Gemini 4 Hydrogen 遇到暫時過載時會自動短暫重試，必要時改用 Gemini 3.8 Flash。
 - 雲端資料庫：Firestore 尚未接入；目前資料只保存在目前瀏覽器。
@@ -39,7 +43,7 @@ npm test
 - `src/app.js`：前端狀態、頁面導覽與操作流程。
 - `src/ui/templates.js`：登入、首頁、作品、AI 問答、展覽與帳戶頁面模板。
 - `src/domain/`：作品與展覽欄位正規化、驗證及搜尋。
-- `src/services/`：本機模擬儲存、Firebase Authentication Google 登入及 Firebase AI Logic 問答服務。
+- `src/services/`：本機作品、展覽、主題收藏與待看清單儲存、Firebase Authentication Google 登入及 Firebase AI Logic 問答服務。
 - `src/firebase/`：Firebase Web App 設定及初始化。
 - `styles.css`：視覺樣式與 RWD。
 
@@ -58,4 +62,4 @@ Google provider 設定於 `firebase.json`，已部署至 `artlens-24dc6`。GitHu
 
 ## 下一階段
 
-將 `localArtworkRepository` 與 `localExhibitionRepository` 替換為 Firestore repositories。Firestore 路徑預定使用 `users/{uid}/artworks/{artworkId}` 和 `users/{uid}/exhibitions/{exhibitionId}`，並以 Security Rules 強制擁有者隔離。
+將作品、展覽、主題收藏與待看展覽的本機 repositories 替換為 Firestore repositories。資料路徑需維持 `users/{uid}/...` 並以 Security Rules 強制擁有者隔離；同時規劃本機資料匯入雲端的流程。

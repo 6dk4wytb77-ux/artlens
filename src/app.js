@@ -2,6 +2,8 @@ import { filterArtworks, normalizeArtworkInput, validateArtwork, validateImageFi
 import { artworkVisitDetailsFromExhibition, belongsToExhibition, normalizeExhibitionInput, validateExhibition } from "./domain/exhibition.js";
 import { createArtworkRepository } from "./services/localArtworkRepository.js";
 import { createExhibitionRepository } from "./services/localExhibitionRepository.js";
+import { createCollectionRepository } from "./services/localCollectionRepository.js";
+import { createPlannedExhibitionRepository } from "./services/localPlannedExhibitionRepository.js";
 import { createFirebaseAuthService, getGoogleAuthErrorMessage } from "./services/firebaseAuthService.js";
 import { askArtworkAssistant, isArtworkAssistantConfigured } from "./services/firebaseArtworkAssistant.js";
 import { renderApp } from "./ui/templates.js";
@@ -17,12 +19,16 @@ export class ArtLensApp {
     authService = createFirebaseAuthService(),
     artworkRepository = createArtworkRepository(),
     exhibitionRepository = createExhibitionRepository(),
+    collectionRepository = createCollectionRepository(),
+    plannedExhibitionRepository = createPlannedExhibitionRepository(),
     assistant = askArtworkAssistant
   } = {}) {
     this.root = root;
     this.authService = authService;
     this.artworkRepository = artworkRepository;
     this.exhibitionRepository = exhibitionRepository;
+    this.collectionRepository = collectionRepository;
+    this.plannedExhibitionRepository = plannedExhibitionRepository;
     this.assistant = assistant;
     this.state = {
       user: null,
@@ -34,6 +40,15 @@ export class ArtLensApp {
       recentArtworks: [],
       filteredArtworks: [],
       exhibitions: [],
+      collections: [],
+      plannedExhibitions: [],
+      currentCollection: null,
+      themeDraft: null,
+      themeReturnView: "themes",
+      resumeArtworkForTheme: null,
+      planDraft: null,
+      mapExhibitionId: "",
+      recapYear: "all",
       filters: emptyFilters(),
       selectedFile: null,
       selectedPreviewUrl: "",
@@ -110,6 +125,8 @@ export class ArtLensApp {
       this.state.recentArtworks = [];
       this.state.filteredArtworks = [];
       this.state.exhibitions = [];
+      this.state.collections = [];
+      this.state.plannedExhibitions = [];
       this.state.assistantMessages = [];
     }
     this.render();
@@ -125,7 +142,7 @@ export class ArtLensApp {
   }
 
   async refreshWorkspace() {
-    await Promise.all([this.refreshArtworks(), this.refreshExhibitions()]);
+    await Promise.all([this.refreshArtworks(), this.refreshExhibitions(), this.refreshCollections(), this.refreshPlannedExhibitions()]);
   }
 
   async refreshArtworks() {
@@ -154,6 +171,16 @@ export class ArtLensApp {
   async refreshExhibitions() {
     if (!this.state.user) return;
     this.state.exhibitions = await this.exhibitionRepository.list(this.state.user.uid);
+  }
+
+  async refreshCollections() {
+    if (!this.state.user) return;
+    this.state.collections = await this.collectionRepository.list(this.state.user.uid);
+  }
+
+  async refreshPlannedExhibitions() {
+    if (!this.state.user) return;
+    this.state.plannedExhibitions = await this.plannedExhibitionRepository.list(this.state.user.uid);
   }
 
   applyFilters() {
@@ -185,9 +212,10 @@ export class ArtLensApp {
   async navigate(view) {
     if (!this.state.user) return;
     if (this.state.selectedFile && ["edit", "exhibition-edit"].includes(this.state.view)) this.clearPendingImage();
-    if (["home", "collection", "exhibitions", "exhibition-detail", "account"].includes(view)) {
+    if (["home", "collection", "exhibitions", "exhibition-detail", "account", "recap", "map", "themes", "theme-detail", "plans"].includes(view)) {
       this.state.currentArtwork = null;
       this.state.currentExhibition = null;
+      this.state.currentCollection = null;
       this.state.draft = null;
       this.state.assistantMessages = [];
       this.state.resumeArtworkDraft = null;
@@ -197,8 +225,10 @@ export class ArtLensApp {
     this.state.confirmDeleteArtwork = false;
     this.state.confirmDeleteExhibition = false;
     this.revokeDetailImage();
-    if (["home", "collection", "exhibitions", "exhibition-detail", "account"].includes(view)) await this.refreshWorkspace();
+    if (["home", "collection", "exhibitions", "exhibition-detail", "account", "recap", "map", "themes", "theme-detail", "plans"].includes(view)) await this.refreshWorkspace();
     if (view === "collection") this.state.filters = emptyFilters();
+    if (view === "map") this.state.mapExhibitionId = "";
+    if (view === "recap") this.state.recapYear = "all";
     this.state.view = view;
     this.render();
   }
@@ -263,6 +293,96 @@ export class ArtLensApp {
     if (!this.state.user && action !== "navigate") return;
 
     if (action === "navigate") return this.navigate(view);
+    if (action === "new-theme") {
+      this.state.themeReturnView = "themes";
+      this.state.resumeArtworkForTheme = null;
+      this.state.themeDraft = {};
+      this.state.formError = "";
+      this.state.view = "theme-edit";
+      this.render();
+      return;
+    }
+    if (action === "new-theme-from-artwork") {
+      const form = this.root.querySelector("#artwork-form");
+      if (form) this.state.resumeArtworkForTheme = normalizeArtworkInput(new FormData(form), this.state.draft || {});
+      this.state.themeReturnView = "edit";
+      this.state.themeDraft = {};
+      this.state.formError = "";
+      this.state.view = "theme-edit";
+      this.render();
+      return;
+    }
+    if (action === "edit-theme") {
+      const item = await this.collectionRepository.get(this.state.user.uid, id);
+      if (!item) return this.flash("找不到這個主題收藏。", "error");
+      this.state.themeReturnView = "themes";
+      this.state.resumeArtworkForTheme = null;
+      this.state.themeDraft = item;
+      this.state.formError = "";
+      this.state.view = "theme-edit";
+      this.render();
+      return;
+    }
+    if (action === "open-theme") {
+      const item = await this.collectionRepository.get(this.state.user.uid, id);
+      if (!item) return this.flash("找不到這個主題收藏。", "error");
+      this.state.currentCollection = item;
+      this.state.view = "theme-detail";
+      this.render();
+      return;
+    }
+    if (action === "cancel-theme-edit") {
+      this.state.formError = "";
+      this.state.themeDraft = null;
+      this.state.view = this.state.themeReturnView || "themes";
+      this.state.draft = this.state.view === "edit" ? this.state.resumeArtworkForTheme : this.state.draft;
+      this.state.resumeArtworkForTheme = null;
+      this.state.themeReturnView = "themes";
+      await this.refreshCollections();
+      this.render();
+      return;
+    }
+    if (action === "delete-theme") return this.deleteTheme(id);
+    if (action === "new-plan") {
+      this.state.planDraft = {};
+      this.state.formError = "";
+      this.state.view = "plan-edit";
+      this.render();
+      return;
+    }
+    if (action === "edit-plan") {
+      const item = await this.plannedExhibitionRepository.get(this.state.user.uid, id);
+      if (!item) return this.flash("找不到這筆待看展覽。", "error");
+      this.state.planDraft = item;
+      this.state.formError = "";
+      this.state.view = "plan-edit";
+      this.render();
+      return;
+    }
+    if (action === "cancel-plan-edit") {
+      this.state.formError = "";
+      this.state.planDraft = null;
+      this.state.view = "plans";
+      await this.refreshPlannedExhibitions();
+      this.render();
+      return;
+    }
+    if (action === "delete-plan") return this.deletePlan(id);
+    if (action === "toggle-plan-completed") return this.togglePlanCompleted(id);
+    if (action === "add-calendar") return this.downloadPlanCalendarEvent(id);
+    if (action === "select-map-place") {
+      this.state.mapExhibitionId = id;
+      this.render();
+      return;
+    }
+    if (action === "filter-tag") {
+      const tag = target.dataset.tag || "";
+      await this.navigate("collection");
+      this.state.filters = { ...emptyFilters(), query: tag };
+      this.applyFilters();
+      this.render();
+      return;
+    }
     if (action === "logout") {
       this.clearPendingImage();
       this.revokeDetailImage();
@@ -274,6 +394,8 @@ export class ArtLensApp {
         this.state.recentArtworks = [];
         this.state.filteredArtworks = [];
         this.state.exhibitions = [];
+        this.state.collections = [];
+        this.state.plannedExhibitions = [];
         this.state.assistantMessages = [];
         this.render();
       } catch {
@@ -387,6 +509,11 @@ export class ArtLensApp {
       });
       return;
     }
+    if (target.id === "recap-year") {
+      this.state.recapYear = target.value || "all";
+      this.render();
+      return;
+    }
     if (target.id === "field-exhibitionId") {
       const exhibition = this.state.exhibitions.find((item) => item.id === target.value);
       if (exhibition) {
@@ -451,10 +578,12 @@ export class ArtLensApp {
 
   async handleSubmit(event) {
     const formId = event.target.id;
-    if (!["artwork-form", "exhibition-form", "assistant-form"].includes(formId)) return;
+    if (!["artwork-form", "exhibition-form", "assistant-form", "theme-form", "plan-form"].includes(formId)) return;
     event.preventDefault();
     if (formId === "artwork-form") return this.saveArtwork(event.target);
     if (formId === "exhibition-form") return this.saveExhibition(event.target);
+    if (formId === "theme-form") return this.saveTheme(event.target);
+    if (formId === "plan-form") return this.savePlan(event.target);
     return this.sendAssistantMessage();
   }
 
@@ -472,6 +601,7 @@ export class ArtLensApp {
     }
     artwork.exhibitionId = selectedExhibition?.id || "";
     artwork.exhibition = selectedExhibition?.title || "";
+    artwork.collectionIds = (artwork.collectionIds || []).filter((collectionId) => this.state.collections.some((item) => item.id === collectionId));
     const validation = validateArtwork(artwork);
     if (!validation.valid) {
       this.state.formError = validation.error;
@@ -556,6 +686,134 @@ export class ArtLensApp {
       this.state.formError = error?.message || "展覽紀錄保存失敗，請稍後重試。";
       this.render();
     }
+  }
+
+  async saveTheme(form) {
+    if (this.state.saving) return;
+    const data = new FormData(form);
+    const theme = { ...(this.state.themeDraft || {}), title: String(data.get("title") || "").trim(), description: String(data.get("description") || "").trim(), color: String(data.get("color") || "#8b9e8e") };
+    if (!theme.title) {
+      this.state.formError = "請填寫主題名稱。";
+      this.render();
+      return;
+    }
+    this.state.saving = true;
+    this.state.formError = "";
+    this.render();
+    try {
+      await this.collectionRepository.save(this.state.user.uid, theme);
+      this.state.saving = false;
+      this.state.themeDraft = null;
+      this.state.view = this.state.themeReturnView || "themes";
+      if (this.state.view === "edit") this.state.draft = this.state.resumeArtworkForTheme;
+      this.state.resumeArtworkForTheme = null;
+      this.state.themeReturnView = "themes";
+      await this.refreshCollections();
+      this.render();
+      this.flash("主題收藏已保存。", "success");
+    } catch (error) {
+      this.state.saving = false;
+      this.state.formError = error?.message || "保存主題失敗，請稍後重試。";
+      this.render();
+    }
+  }
+
+  async savePlan(form) {
+    if (this.state.saving) return;
+    const data = new FormData(form);
+    const plan = { ...(this.state.planDraft || {}), title: String(data.get("title") || "").trim(), venue: String(data.get("venue") || "").trim(), location: String(data.get("location") || "").trim(), targetDate: String(data.get("targetDate") || "").trim(), url: String(data.get("url") || "").trim(), notes: String(data.get("notes") || "").trim() };
+    if (!plan.title) {
+      this.state.formError = "請填寫展覽名稱。";
+      this.render();
+      return;
+    }
+    if (plan.url && !/^https?:\/\//i.test(plan.url)) {
+      this.state.formError = "展覽資訊網址請使用 http:// 或 https:// 開頭。";
+      this.render();
+      return;
+    }
+    this.state.saving = true;
+    this.state.formError = "";
+    this.render();
+    try {
+      await this.plannedExhibitionRepository.save(this.state.user.uid, plan);
+      this.state.saving = false;
+      this.state.planDraft = null;
+      this.state.view = "plans";
+      await this.refreshPlannedExhibitions();
+      this.render();
+      this.flash("待看展覽已保存。", "success");
+    } catch (error) {
+      this.state.saving = false;
+      this.state.formError = error?.message || "保存待看展覽失敗，請稍後重試。";
+      this.render();
+    }
+  }
+
+  async deleteTheme(id) {
+    const theme = await this.collectionRepository.get(this.state.user.uid, id);
+    if (!theme || !globalThis.confirm?.(`刪除「${theme.title}」主題？作品本身不會刪除。`)) return;
+    try {
+      await this.collectionRepository.remove(this.state.user.uid, id);
+      const linked = this.state.allArtworks.filter((item) => (item.collectionIds || []).includes(id));
+      for (const artwork of linked) {
+        await this.artworkRepository.save(this.state.user.uid, { ...artwork, collectionIds: artwork.collectionIds.filter((collectionId) => collectionId !== id) });
+      }
+      this.state.themeDraft = null;
+      this.state.currentCollection = null;
+      this.state.view = "themes";
+      await Promise.all([this.refreshCollections(), this.refreshArtworks()]);
+      this.render();
+      this.flash("主題已刪除，作品仍保留。", "success");
+    } catch (error) {
+      this.flash(error?.message || "刪除主題失敗，請稍後重試。", "error");
+    }
+  }
+
+  async deletePlan(id) {
+    const plan = await this.plannedExhibitionRepository.get(this.state.user.uid, id);
+    if (!plan || !globalThis.confirm?.(`從待看清單移除「${plan.title}」？`)) return;
+    try {
+      await this.plannedExhibitionRepository.remove(this.state.user.uid, id);
+      await this.refreshPlannedExhibitions();
+      this.render();
+      this.flash("待看展覽已移除。", "success");
+    } catch (error) {
+      this.flash(error?.message || "移除待看展覽失敗，請稍後重試。", "error");
+    }
+  }
+
+  async togglePlanCompleted(id) {
+    const plan = await this.plannedExhibitionRepository.get(this.state.user.uid, id);
+    if (!plan) return this.flash("找不到這筆待看展覽。", "error");
+    try {
+      await this.plannedExhibitionRepository.save(this.state.user.uid, { ...plan, completed: !plan.completed });
+      await this.refreshPlannedExhibitions();
+      this.render();
+      this.flash(plan.completed ? "展覽已移回待看清單。" : "已標記為參觀完成。", "success");
+    } catch (error) {
+      this.flash(error?.message || "更新參觀狀態失敗，請稍後重試。", "error");
+    }
+  }
+
+  async downloadPlanCalendarEvent(id) {
+    const plan = await this.plannedExhibitionRepository.get(this.state.user.uid, id);
+    if (!plan) return this.flash("找不到這筆待看展覽。", "error");
+    if (!plan.targetDate) return this.flash("請先設定預計參觀日期，再加入行事曆。", "error");
+    const date = plan.targetDate.replaceAll("-", "");
+    const nextDay = new Date(`${plan.targetDate}T12:00:00`);
+    nextDay.setDate(nextDay.getDate() + 1);
+    const endDate = `${nextDay.getFullYear()}${String(nextDay.getMonth() + 1).padStart(2, "0")}${String(nextDay.getDate()).padStart(2, "0")}`;
+    const escapeIcs = (value) => String(value || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ArtLens AI//Exhibition Planner//ZH", "CALSCALE:GREGORIAN", "BEGIN:VEVENT", `UID:${id}@artlens-ai`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`, `DTSTART;VALUE=DATE:${date}`, `DTEND;VALUE=DATE:${endDate}`, `SUMMARY:${escapeIcs(plan.title)}`, `LOCATION:${escapeIcs([plan.venue, plan.location].filter(Boolean).join(" "))}`, `DESCRIPTION:${escapeIcs([plan.notes, plan.url].filter(Boolean).join("\n"))}`, "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY", `DESCRIPTION:${escapeIcs(`明天要去看展：${plan.title}`)}`, "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${plan.title.replace(/[\\/:*?"<>|]/g, "_")}.ics`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async lookupArtworkInfo() {

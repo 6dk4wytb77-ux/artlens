@@ -1,6 +1,6 @@
 # ArtLens AI 最終系統規格書
 
-版本：2.1（依使用者後續確認更新）
+版本：2.2（新增藝術旅程、地圖、主題收藏及待看展覽）
 
 系統類型：Web Application
 
@@ -22,6 +22,13 @@ ArtLens AI 是個人藝術作品與展覽日記。使用者可自行輸入作品
 第一版包含 Google 登入、作品手動新增／瀏覽／修改／刪除、作品搜尋與篩選、展覽資料及 1 至 5 星評分與心得 CRUD、Firebase AI Logic／Gemini 文字問答、RWD、GitHub 版本控制及 GitHub Pages 部署。
 
 第一版不包含 AI 圖片辨識、圖片候選結果、AI 自動填入作品資料、公開分享、社群、多人協作、語音導覽與管理者後台。作品圖片為選填，僅作作品資料的附加內容。
+
+### 1.3 後續新增功能
+
+- 藝術旅程回顧：依年度彙整參觀展覽、作品、地點、評分、每月參觀次數與常見作品風格。
+- 觀展地圖：依展覽紀錄的場館與城市提供地點清單及地圖搜尋。地圖由 Google Maps 顯示，選取地點時會將場館／城市文字傳送給 Google Maps。
+- 自訂標籤與主題收藏：作品可有自訂標籤，並可同時加入多個使用者自建主題收藏。
+- 觀展提醒與待看清單：記錄想看的展覽與預計參觀日期，清單在網站開啟時提示已到期項目，並可下載含前一天提醒的 iCalendar (`.ics`) 事件加入使用者自己的行事曆。
 
 ## 2. 核心操作流程
 
@@ -74,6 +81,10 @@ ArtLens AI 是個人藝術作品與展覽日記。使用者可自行輸入作品
 | FR-11 | 私人資料隔離 | Firestore 與 Storage 規則以 Firebase Authentication UID 判斷所有權，前端隱藏資料不能取代後端 Rules。 |
 | FR-12 | RWD 與可及性 | 手機與桌面版均可完成主要流程；表單有標籤、鍵盤焦點清楚、錯誤以文字呈現，評分星等具可讀標籤。 |
 | FR-13 | GitHub 與部署 | 原始碼以 GitHub 管理，靜態網站部署到 GitHub Pages；不在前端或 repository 放 Gemini 私密 API key、服務帳戶金鑰或 App Check debug token。 |
+| FR-14 | 藝術旅程回顧 | 可依年度彙整有參觀日期的展覽及作品數、地點數、平均評分，並顯示每月參觀次數、常見風格與最近參觀紀錄。 |
+| FR-15 | 觀展地圖 | 列出有場館或城市資料的展覽；選取項目後顯示 Google Maps 搜尋地圖及外部地圖連結，並清楚告知位置文字會傳送至 Google Maps。 |
+| FR-16 | 自訂標籤與主題收藏 | 使用者可為作品輸入自訂標籤、搜尋標籤，建立有名稱、描述及顏色的主題收藏，並將作品加入多個主題。刪除主題不可刪除作品。 |
+| FR-17 | 待看清單與提醒 | 可新增、修改、移除待看展覽，記錄場館、地點、預計日期、資訊網址及備註；可標記已參觀或移回待看；可匯出含前一天提示的 `.ics` 事件。網站開啟時標示已到提醒日期的項目。 |
 
 ## 4. 頁面與介面規格
 
@@ -89,6 +100,10 @@ ArtLens AI 是個人藝術作品與展覽日記。使用者可自行輸入作品
 | 展覽詳情 | 展覽資訊、星等、心得、該展覽關聯的作品清單，以及新增作品入口。 | 無關聯作品時顯示引導；新增作品表單預選目前展覽。 |
 | 新增／編輯展覽 | 展覽名稱、場館、地點、參觀／展期、簡介、星等、心得。 | 必填名稱、評分範圍、心得長度、保存與刪除確認。 |
 | 帳戶設定 | 登入資訊、作品與展覽數量、登出、資料保存方式與 AI 資料說明。 | 登出完成後回到登入頁。 |
+| 藝術旅程回顧 | 年度選擇、參觀及作品統計、月度足跡、常見風格、最近參觀時間軸。 | 無日期資料時顯示新增參觀日期的引導。 |
+| 觀展地圖 | 有位置資訊的展覽清單、所選地點地圖、Google Maps 外部連結及資料傳送提示。 | 無場館／城市資料時引導新增展覽位置。 |
+| 主題收藏 | 使用者自建主題、作品數量、自訂標籤雲及標籤篩選。 | 空主題與空標籤提示；作品可加入多個主題。 |
+| 待看清單 | 想看的展覽、日期提醒、場館、資訊網址、備註及行事曆匯出。 | 到提醒日期時於網站內提示；日期未設定時提醒先補日期。 |
 
 ### 4.1 共同介面規則
 
@@ -112,6 +127,8 @@ ArtLens AI 是個人藝術作品與展覽日記。使用者可自行輸入作品
 | creationPeriod | string | 否 | 年代或時期文字。 |
 | medium | string | 否 | 媒材或形式。 |
 | styles | array<string> | 否 | 風格標籤。 |
+| customTags | array<string> | 否 | 使用者自訂標籤。 |
+| collectionIds | array<string> | 否 | 所屬主題收藏 ID，可多選。 |
 | summaryZh / detailsZh | string | 否 | 使用者輸入的摘要與介紹。 |
 | visitDate | string/date | 否 | 參觀日期。 |
 | venue / location / exhibition | string | 否 | 場館、地點及展覽名稱快照。 |
@@ -139,7 +156,11 @@ Firestore 預定路徑：`users/{uid}/artworks/{artworkId}`。
 
 Firestore 預定路徑：`users/{uid}/exhibitions/{exhibitionId}`。
 
-### 5.3 AI 對話
+### 5.3 主題收藏與待看展覽
+
+`ArtCollection` 保存 `id`、`ownerUid`、`title`、`description`、`color` 與建立／更新時間；Artwork 的 `collectionIds` 保存所屬主題。`PlannedExhibition` 保存 `id`、`ownerUid`、`title`、`venue`、`location`、`targetDate`、`url`、`notes`、`completed` 與建立／更新時間。現行版本均存於瀏覽器 localStorage，尚未接入 Firestore。
+
+### 5.4 AI 對話
 
 問答內容只存在前端記憶體，格式為 `{ role: user | assistant, text: string }`。不建立 Firestore 對話記錄；請求包含當前作品的文字資料、當前模式及使用者問題，不包含作品圖片。
 
@@ -193,4 +214,4 @@ Firestore 預定路徑：`users/{uid}/exhibitions/{exhibitionId}`。
 
 ## 8. 本階段交付狀態
 
-本階段交付 HTML、CSS、JavaScript 前端；登入已接入 Firebase Authentication Google provider，使用 Firebase 狀態監聽與登入／登出。作品及展覽資料仍使用 localStorage／IndexedDB repository，僅保存在目前瀏覽器，尚未接入 Firestore。Gemini 問答使用 Firebase AI Logic 實際服務，不提供假回覆；Firebase AI Logic 已啟用，正式 App Check 使用限定 GitHub Pages 網域的 reCAPTCHA Enterprise site key，本機測試使用 Git 忽略的 debug token 設定。
+本階段交付 HTML、CSS、JavaScript 前端；登入已接入 Firebase Authentication Google provider，使用 Firebase 狀態監聽與登入／登出。作品、展覽、主題收藏與待看清單使用 localStorage／IndexedDB repository，僅保存在目前瀏覽器，尚未接入 Firestore。Gemini 問答使用 Firebase AI Logic 實際服務，不提供假回覆；Firebase AI Logic 已啟用，正式 App Check 使用限定 GitHub Pages 網域的 reCAPTCHA Enterprise site key，本機測試使用 Git 忽略的 debug token 設定。

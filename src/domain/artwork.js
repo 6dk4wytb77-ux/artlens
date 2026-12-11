@@ -27,7 +27,8 @@ export function filterArtworks(artworks, filters = {}) {
   return artworks.filter((artwork) => {
     const queryMatch = !query || SEARCH_FIELDS.some((field) =>
       String(artwork[field] || "").toLocaleLowerCase().includes(query)
-    ) || (artwork.styles || []).some((item) => item.toLocaleLowerCase().includes(query));
+    ) || (artwork.styles || []).some((item) => item.toLocaleLowerCase().includes(query)) ||
+      (artwork.customTags || []).some((item) => item.toLocaleLowerCase().includes(query));
     const monthMatch = !visitMonth || String(artwork.visitDate || "").startsWith(visitMonth);
     const periodMatch = !period || String(artwork.creationPeriod || "").toLocaleLowerCase().includes(period);
     const styleMatch = !style || (artwork.styles || []).some((item) => item.toLocaleLowerCase() === style);
@@ -46,6 +47,10 @@ export function normalizeArtworkInput(formData, existing = {}) {
     creationPeriod: get("creationPeriod"),
     medium: get("medium"),
     styles: get("styles").split(/[，,]/).map((item) => item.trim()).filter(Boolean),
+    customTags: get("customTags").split(/[，,]/).map((item) => item.trim()).filter(Boolean),
+    collectionIds: typeof formData.getAll === "function"
+      ? formData.getAll("collectionIds").map((item) => String(item).trim()).filter(Boolean)
+      : (existing.collectionIds || []),
     summaryZh: get("summaryZh"),
     detailsZh: get("detailsZh"),
     visitDate: get("visitDate"),
