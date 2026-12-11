@@ -17,17 +17,8 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isDocOwner() {
-      return isAuthenticated() && resource.data.ownerUid == request.auth.uid;
-    }
-
     function uidUnchanged(userId) {
       return request.resource.data.ownerUid == userId;
-    }
-
-    function uidNotModified(userId) {
-      return request.resource.data.ownerUid == resource.data.ownerUid &&
-             request.resource.data.ownerUid == userId;
     }
 
     function hasOnlyAllowedFields(fields) {
@@ -102,15 +93,15 @@ service cloud.firestore {
           "imageKey", "imagePath", "createdAt", "updatedAt"
         ]) &&
         d.id == id && uidUnchanged(uid) &&
-        validRequiredText(d, "titleZh", 300) &&
-        validText(d, "titleOriginal", 300) && validText(d, "artistZh", 300) &&
-        validText(d, "artistOriginal", 300) && validText(d, "creationPeriod", 100) &&
-        validText(d, "medium", 300) && validStringList(d.styles, 20, 100) &&
+        validRequiredText(d, "titleZh", 1000) &&
+        validText(d, "titleOriginal", 1000) && validText(d, "artistZh", 1000) &&
+        validText(d, "artistOriginal", 1000) && validText(d, "creationPeriod", 1000) &&
+        validText(d, "medium", 1000) && validStringList(d.styles, 20, 100) &&
         validStringList(d.customTags, 20, 100) && validStringList(d.collectionIds, 20, 128) &&
         validText(d, "summaryZh", 2000) && validText(d, "detailsZh", 20000) &&
-        validDateString(d.visitDate) && validText(d, "venue", 300) &&
-        validText(d, "location", 300) && validText(d, "exhibitionId", 128) &&
-        validText(d, "exhibition", 300) && validText(d, "notes", 2000) &&
+        validDateString(d.visitDate) && validText(d, "venue", 1000) &&
+        validText(d, "location", 1000) && validText(d, "exhibitionId", 128) &&
+        validText(d, "exhibition", 1000) && validText(d, "notes", 2000) &&
         validArtworkImage(uid, id, d.imageKey) && d.imagePath == d.imageKey &&
         validCreatedAt(d) && validUpdatedAt(d);
     }
@@ -176,47 +167,48 @@ service cloud.firestore {
           "id", "ownerUid", "title", "venue", "location", "targetDate", "url", "notes", "completed",
           "createdAt", "updatedAt"
         ]) &&
-        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 300) &&
-        validText(d, "venue", 300) && validText(d, "location", 300) && validDateString(d.targetDate) &&
+        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 1000) &&
+        validText(d, "venue", 1000) && validText(d, "location", 1000) && validDateString(d.targetDate) &&
         validText(d, "url", 2000) && (d.url == "" || d.url.matches("^https?://.*$")) &&
         validText(d, "notes", 5000) && d.completed is bool &&
         validCreatedAt(d) && validUpdatedAt(d);
     }
 
-    function immutableCreatedAt() {
-      return request.resource.data.createdAt == resource.data.createdAt;
+    function createdAtStableOrBackfilled() {
+      return !("createdAt" in resource.data) ||
+        request.resource.data.createdAt == resource.data.createdAt;
     }
 
     match /users/{userId}/artworks/{artworkId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && validArtwork(userId, artworkId);
-      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
-        immutableCreatedAt() && validArtwork(userId, artworkId);
-      allow delete: if isOwner(userId) && isDocOwner();
+      allow update: if isOwner(userId) && createdAtStableOrBackfilled() &&
+        validArtwork(userId, artworkId);
+      allow delete: if isOwner(userId);
     }
 
     match /users/{userId}/exhibitions/{exhibitionId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && validExhibition(userId, exhibitionId);
-      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
-        immutableCreatedAt() && validExhibition(userId, exhibitionId);
-      allow delete: if isOwner(userId) && isDocOwner();
+      allow update: if isOwner(userId) && createdAtStableOrBackfilled() &&
+        validExhibition(userId, exhibitionId);
+      allow delete: if isOwner(userId);
     }
 
     match /users/{userId}/collections/{collectionId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && validCollection(userId, collectionId);
-      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
-        immutableCreatedAt() && validCollection(userId, collectionId);
-      allow delete: if isOwner(userId) && isDocOwner();
+      allow update: if isOwner(userId) && createdAtStableOrBackfilled() &&
+        validCollection(userId, collectionId);
+      allow delete: if isOwner(userId);
     }
 
     match /users/{userId}/plannedExhibitions/{planId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && validPlannedExhibition(userId, planId);
-      allow update: if isOwner(userId) && isDocOwner() && uidNotModified(userId) &&
-        immutableCreatedAt() && validPlannedExhibition(userId, planId);
-      allow delete: if isOwner(userId) && isDocOwner();
+      allow update: if isOwner(userId) && createdAtStableOrBackfilled() &&
+        validPlannedExhibition(userId, planId);
+      allow delete: if isOwner(userId);
     }
 
     match /{document=**} {

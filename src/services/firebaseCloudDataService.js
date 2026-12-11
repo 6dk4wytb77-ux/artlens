@@ -172,7 +172,7 @@ export function createFirebaseCloudDataService() {
         updatedAt: serverTimestamp()
       };
       try { await setDoc(documentRef(uid, name, id), record); }
-      catch (error) { throw firestoreContext("儲存", name, id, error); }
+      catch (error) { throw firestoreContext(previous ? "更新" : "新增", name, id, error); }
       return { ...record, createdAt: toIso(record.createdAt), updatedAt: new Date().toISOString() };
     }
 
