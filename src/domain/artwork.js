@@ -2,7 +2,7 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export function validateImageFile(file, maxBytes = MAX_IMAGE_BYTES) {
-  if (!file) return { valid: false, error: "請先選擇一張作品圖片。" };
+  if (!file) return { valid: false, error: "請先選擇一張圖片。" };
   if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
     return { valid: false, error: "目前只接受 JPG、PNG 或 WebP 圖片。" };
   }

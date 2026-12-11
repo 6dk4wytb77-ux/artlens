@@ -9,6 +9,7 @@ import { askArtworkAssistant, isArtworkAssistantConfigured } from "./services/fi
 import { renderApp } from "./ui/templates.js";
 
 const emptyFilters = () => ({ query: "", visitMonth: "", period: "", style: "" });
+const MAX_EXHIBITION_PHOTOS = 20;
 const assistantDefaultPrompt = (mode) => ({
   artworkBackground: "請介紹這件作品的創作背景、時代脈絡與主題。",
   artistBackground: "請介紹這位畫家的生平、創作特色與藝術史位置。"
@@ -52,6 +53,8 @@ export class ArtLensApp {
       filters: emptyFilters(),
       selectedFile: null,
       selectedPreviewUrl: "",
+      selectedExhibitionFiles: [],
+      exhibitionPhotoUrls: [],
       draft: null,
       currentArtwork: null,
       currentExhibition: null,
@@ -112,6 +115,8 @@ export class ArtLensApp {
 
   async syncAuthUser(user) {
     if ((user?.uid || null) === (this.state.user?.uid || null)) return;
+    this.clearPendingExhibitionFiles();
+    this.revokeExhibitionPhotoUrls();
     this.state.user = user || null;
     this.state.loginError = "";
     if (user) {
@@ -119,6 +124,8 @@ export class ArtLensApp {
       await this.refreshWorkspace();
     } else {
       this.clearPendingImage();
+      this.clearPendingExhibitionFiles();
+      this.revokeExhibitionPhotoUrls();
       this.revokeDetailImage();
       this.state.view = "login";
       this.state.allArtworks = [];
@@ -209,9 +216,39 @@ export class ArtLensApp {
     this.state.selectedFile = null;
   }
 
+  clearPendingExhibitionFiles() {
+    for (const photo of this.state.selectedExhibitionFiles) URL.revokeObjectURL(photo.previewUrl);
+    this.state.selectedExhibitionFiles = [];
+  }
+
+  revokeExhibitionPhotoUrls() {
+    for (const url of this.state.exhibitionPhotoUrls) URL.revokeObjectURL(url);
+    this.state.exhibitionPhotoUrls = [];
+  }
+
+  async resolveExhibitionPhotos(exhibition) {
+    this.revokeExhibitionPhotoUrls();
+    const photos = await Promise.all((exhibition?.photos || []).map(async (photo) => {
+      try {
+        const blob = await this.exhibitionRepository.getImage(photo.imageKey);
+        if (!blob) return { ...photo, displayUrl: "" };
+        const displayUrl = URL.createObjectURL(blob);
+        this.state.exhibitionPhotoUrls.push(displayUrl);
+        return { ...photo, displayUrl };
+      } catch {
+        return { ...photo, displayUrl: "" };
+      }
+    }));
+    return { ...exhibition, photos };
+  }
+
   async navigate(view) {
     if (!this.state.user) return;
     if (this.state.selectedFile && ["edit", "exhibition-edit"].includes(this.state.view)) this.clearPendingImage();
+    if (["exhibition-edit", "exhibition-detail"].includes(this.state.view)) {
+      this.clearPendingExhibitionFiles();
+      this.revokeExhibitionPhotoUrls();
+    }
     if (["home", "collection", "exhibitions", "exhibition-detail", "account", "recap", "map", "themes", "theme-detail", "plans"].includes(view)) {
       this.state.currentArtwork = null;
       this.state.currentExhibition = null;
@@ -253,15 +290,18 @@ export class ArtLensApp {
     this.render();
   }
 
-  beginExhibitionEdit(exhibition = null) {
+  async beginExhibitionEdit(exhibition = null) {
+    this.clearPendingExhibitionFiles();
+    this.revokeExhibitionPhotoUrls();
     this.state.exhibitionReturnView = this.state.view === "edit" ? "edit" : this.state.view === "exhibition-detail" ? "exhibition-detail" : "exhibitions";
     if (this.state.exhibitionReturnView === "edit") {
       const form = this.root.querySelector("#artwork-form");
       if (form) this.state.draft = normalizeArtworkInput(new FormData(form), this.state.draft || {});
     }
     this.state.resumeArtworkDraft = this.state.exhibitionReturnView === "edit" ? this.state.draft : null;
-    this.state.currentExhibition = exhibition;
-    this.state.draft = exhibition ? { ...exhibition } : {};
+    const resolvedExhibition = exhibition ? await this.resolveExhibitionPhotos(exhibition) : null;
+    this.state.currentExhibition = this.state.exhibitionReturnView === "exhibition-detail" ? resolvedExhibition : exhibition;
+    this.state.draft = resolvedExhibition || {};
     this.state.formError = "";
     this.state.confirmDeleteExhibition = false;
     this.state.view = "exhibition-edit";
@@ -385,6 +425,8 @@ export class ArtLensApp {
     }
     if (action === "logout") {
       this.clearPendingImage();
+      this.clearPendingExhibitionFiles();
+      this.revokeExhibitionPhotoUrls();
       this.revokeDetailImage();
       try {
         await this.authService.signOut();
@@ -410,6 +452,22 @@ export class ArtLensApp {
       this.root.querySelector("#artwork-image-input")?.click();
       return;
     }
+    if (action === "pick-exhibition-photos") {
+      this.root.querySelector("#exhibition-image-input")?.click();
+      return;
+    }
+    if (action === "remove-exhibition-photo") {
+      this.state.draft.photos = (this.state.draft.photos || []).filter((photo) => photo.id !== id);
+      this.render();
+      return;
+    }
+    if (action === "remove-pending-exhibition-photo") {
+      const photo = this.state.selectedExhibitionFiles.find((item) => item.id === id);
+      if (photo) URL.revokeObjectURL(photo.previewUrl);
+      this.state.selectedExhibitionFiles = this.state.selectedExhibitionFiles.filter((item) => item.id !== id);
+      this.render();
+      return;
+    }
     if (action === "clear-image") {
       this.clearPendingImage();
       this.render();
@@ -418,9 +476,14 @@ export class ArtLensApp {
     if (action === "cancel-edit") {
       this.state.formError = "";
       if (this.state.view === "exhibition-edit") {
+        this.clearPendingExhibitionFiles();
+        this.revokeExhibitionPhotoUrls();
         const returnTo = this.state.exhibitionReturnView || "exhibitions";
         this.state.view = returnTo;
         this.state.draft = returnTo === "edit" ? this.state.resumeArtworkDraft : null;
+        if (returnTo === "exhibition-detail" && this.state.currentExhibition) {
+          this.state.currentExhibition = await this.resolveExhibitionPhotos(this.state.currentExhibition);
+        }
         this.state.resumeArtworkDraft = null;
         this.state.exhibitionReturnView = "exhibitions";
         this.render();
@@ -544,6 +607,31 @@ export class ArtLensApp {
       this.render();
       return;
     }
+    if (target.matches("#exhibition-image-input")) {
+      const files = Array.from(target.files || []);
+      target.value = "";
+      if (!files.length) return;
+      const validation = files.map((file) => validateImageFile(file)).find((result) => !result.valid);
+      if (validation) {
+        this.state.formError = validation.error;
+        this.render();
+        return;
+      }
+      const currentCount = (this.state.draft?.photos || []).length + this.state.selectedExhibitionFiles.length;
+      if (currentCount + files.length > MAX_EXHIBITION_PHOTOS) {
+        this.state.formError = `每筆展覽最多可保存 ${MAX_EXHIBITION_PHOTOS} 張照片。`;
+        this.render();
+        return;
+      }
+      this.state.selectedExhibitionFiles.push(...files.map((file) => ({
+        id: `pending-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`,
+        file,
+        previewUrl: URL.createObjectURL(file)
+      })));
+      this.state.formError = "";
+      this.render();
+      return;
+    }
     if (target.id?.startsWith("collection-")) {
       this.readFiltersFromControls();
       this.applyFilters();
@@ -656,10 +744,16 @@ export class ArtLensApp {
     this.render();
     try {
       const returnTo = this.state.exhibitionReturnView || "exhibitions";
-      const savedExhibition = await this.exhibitionRepository.save(this.state.user.uid, exhibition);
+      const savedExhibition = await this.exhibitionRepository.save(
+        this.state.user.uid,
+        exhibition,
+        this.state.selectedExhibitionFiles.map((photo) => photo.file)
+      );
       this.state.saving = false;
+      this.clearPendingExhibitionFiles();
       await this.refreshExhibitions();
       if (returnTo === "edit") {
+        this.revokeExhibitionPhotoUrls();
         this.state.draft = {
           ...this.state.resumeArtworkDraft,
           exhibitionId: savedExhibition.id,
@@ -670,10 +764,12 @@ export class ArtLensApp {
         this.state.currentExhibition = null;
         this.state.view = "edit";
       } else if (returnTo === "exhibition-detail") {
-        this.state.currentExhibition = await this.exhibitionRepository.get(this.state.user.uid, savedExhibition.id);
+        const latest = await this.exhibitionRepository.get(this.state.user.uid, savedExhibition.id);
+        this.state.currentExhibition = await this.resolveExhibitionPhotos(latest);
         this.state.draft = null;
         this.state.view = "exhibition-detail";
       } else {
+        this.revokeExhibitionPhotoUrls();
         this.state.currentExhibition = null;
         this.state.draft = null;
         this.state.view = "exhibitions";
@@ -891,6 +987,7 @@ export class ArtLensApp {
   }
 
   async openArtwork(id) {
+    this.revokeExhibitionPhotoUrls();
     this.revokeDetailImage();
     const item = await this.artworkRepository.get(this.state.user.uid, id);
     if (!item) return this.flash("找不到這筆作品。", "error");
@@ -906,9 +1003,11 @@ export class ArtLensApp {
   }
 
   async openExhibition(id) {
+    this.clearPendingExhibitionFiles();
+    this.revokeExhibitionPhotoUrls();
     const item = await this.exhibitionRepository.get(this.state.user.uid, id);
     if (!item) return this.flash("找不到這筆展覽紀錄。", "error");
-    this.state.currentExhibition = item;
+    this.state.currentExhibition = await this.resolveExhibitionPhotos(item);
     this.state.currentArtwork = null;
     this.state.confirmDeleteExhibition = false;
     this.state.assistantMessages = [];
@@ -960,6 +1059,8 @@ export class ArtLensApp {
         await this.artworkRepository.save(this.state.user.uid, { ...artwork, exhibitionId: "", exhibition: "" });
       }
       await this.exhibitionRepository.remove(this.state.user.uid, exhibition.id);
+      this.clearPendingExhibitionFiles();
+      this.revokeExhibitionPhotoUrls();
       this.state.confirmDeleteExhibition = false;
       this.state.currentExhibition = null;
       this.state.draft = null;

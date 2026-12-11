@@ -8,6 +8,7 @@ ArtLens AI 是藝術作品與展覽日記 Web Application。使用者可手動�
 
 - 前端：HTML、CSS、原生 JavaScript ES modules，支援手機與桌面版面。
 - 作品及展覽 CRUD：目前使用瀏覽器 localStorage／IndexedDB 模擬資料層。
+- 展覽照片：新增或編輯展覽時可一次選取多張 JPG、PNG 或 WebP 照片，每張最多 10 MB、每個展覽最多 20 張；圖片存在 IndexedDB，展覽詳情提供相簿與移除操作。
 - 作品與展覽關聯：Artwork 保存 `exhibitionId`；選取展覽會帶入參觀日期、場館及城市，展覽詳情依關聯 ID 群組顯示作品。從作品表單新增展覽後，會帶回表單並自動選取新展覽。
 - 藝術旅程回顧：按年度統計參觀展覽、作品、地點及評分，並顯示每月足跡與常見風格。
 - 觀展地圖：依展覽紀錄的場館／城市顯示可選地點，地圖由 Google Maps 提供；選擇地點會把該文字送至 Google Maps。
@@ -28,7 +29,7 @@ Firebase AI Logic 問答不使用模擬回答。作品文字資料與問題會�
 python -m http.server 8000
 ```
 
-接著瀏覽 `http://localhost:8000`。本機與 GitHub Pages 均使用 Firebase Authentication Google 登入；本機 Gemini 問答需設定忽略提交的 `src/firebase/firebaseConfig.local.js` debug token。作品、展覽及圖片仍只保存在登入者目前使用的瀏覽器，尚未接入 Firestore。
+接著瀏覽 `http://localhost:8000`。本機與 GitHub Pages 均使用 Firebase Authentication Google 登入；本機 Gemini 問答需設定忽略提交的 `src/firebase/firebaseConfig.local.js` debug token。作品、作品圖片、展覽資料及展覽照片等個人資料仍只保存在登入者目前使用的瀏覽器，尚未接入 Firestore。
 
 ## 測試
 
@@ -43,7 +44,7 @@ npm test
 - `src/app.js`：前端狀態、頁面導覽與操作流程。
 - `src/ui/templates.js`：登入、首頁、作品、AI 問答、展覽與帳戶頁面模板。
 - `src/domain/`：作品與展覽欄位正規化、驗證及搜尋。
-- `src/services/`：本機作品、展覽、主題收藏與待看清單儲存、Firebase Authentication Google 登入及 Firebase AI Logic 問答服務。
+- `src/services/`：本機作品、展覽與展覽照片、主題收藏與待看清單儲存、Firebase Authentication Google 登入及 Firebase AI Logic 問答服務。
 - `src/firebase/`：Firebase Web App 設定及初始化。
 - `styles.css`：視覺樣式與 RWD。
 
