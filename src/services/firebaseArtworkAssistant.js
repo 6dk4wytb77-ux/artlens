@@ -3,6 +3,7 @@ import { FIREBASE_APPCHECK_SITE_KEY } from "../firebase/firebaseConfig.js";
 
 const FIREBASE_SDK_VERSION = "13.5.0";
 const MODEL_NAME = "gemini-4-hydrogen";
+const FALLBACK_MODEL_NAME = "gemini-3.8-flash";
 export const AI_ASSISTANT_GENERATION_CONFIG = Object.freeze({
   maxOutputTokens: 2048,
   temperature: 0.55,
@@ -78,11 +79,56 @@ async function createAssistant() {
     backend: new aiSdk.GoogleAIBackend(),
     useLimitedUseAppCheckTokens: true
   });
-  const model = aiSdk.getGenerativeModel(ai, {
-    model: MODEL_NAME,
-    generationConfig: AI_ASSISTANT_GENERATION_CONFIG
-  });
-  return { model, appCheck };
+  const generationConfig = AI_ASSISTANT_GENERATION_CONFIG;
+  const model = aiSdk.getGenerativeModel(ai, { model: MODEL_NAME, generationConfig });
+  const fallbackModel = aiSdk.getGenerativeModel(ai, { model: FALLBACK_MODEL_NAME, generationConfig });
+  return { model, fallbackModel, appCheck };
+}
+
+export function isGeminiOverloadedError(error) {
+  const details = [error?.message, error?.code, error?.status, error?.cause?.message]
+    .filter(Boolean)
+    .join(" ");
+  return /\b429\b|GEMINI_DEVELOPER_OVERLOADED|(?:Gemini|model|service).{0,40}overloaded/i.test(details);
+}
+
+async function sendChatMessage(model, history, prompt) {
+  const result = await model.startChat({ history }).sendMessage(prompt);
+  return result.response;
+}
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+export async function generateWithOverloadFallback({ model, fallbackModel, history, prompt, pause = wait }) {
+  try {
+    return await sendChatMessage(model, history, prompt);
+  } catch (error) {
+    if (!isGeminiOverloadedError(error)) throw error;
+  }
+
+  await pause(800);
+  try {
+    return await sendChatMessage(model, history, prompt);
+  } catch (error) {
+    if (!isGeminiOverloadedError(error)) throw error;
+  }
+
+  if (fallbackModel) {
+    try {
+      return await sendChatMessage(fallbackModel, history, prompt);
+    } catch (error) {
+      if (!isGeminiOverloadedError(error)) throw error;
+    }
+
+    await pause(800);
+    try {
+      return await sendChatMessage(fallbackModel, history, prompt);
+    } catch (error) {
+      if (!isGeminiOverloadedError(error)) throw error;
+    }
+  }
+
+  throw new Error("Gemini 目前服務繁忙，請稍後再試；不需要修改你的問題。");
 }
 
 export function extractAssistantResponseText(response) {
@@ -109,7 +155,7 @@ export async function askArtworkAssistant({ artwork, mode, question, history = [
       throw error;
     });
   }
-  const { model } = await assistantPromise;
+  const { model, fallbackModel } = await assistantPromise;
   const completedTurns = [];
   let pendingQuestion = null;
   for (const message of history) {
@@ -122,11 +168,12 @@ export async function askArtworkAssistant({ artwork, mode, question, history = [
       pendingQuestion = null;
     }
   }
-  const chat = model.startChat({
-    history: completedTurns.slice(-10)
+  const response = await generateWithOverloadFallback({
+    model,
+    fallbackModel,
+    history: completedTurns.slice(-10),
+    prompt: buildAssistantPrompt({ artwork, mode, question })
   });
-  const result = await chat.sendMessage(buildAssistantPrompt({ artwork, mode, question }));
-  const response = result.response;
   const answer = extractAssistantResponseText(response);
   if (!answer) {
     const blockReason = response.promptFeedback?.blockReason;
@@ -143,6 +190,7 @@ export async function askArtworkAssistant({ artwork, mode, question, history = [
 }
 
 export const AI_ASSISTANT_MODEL = MODEL_NAME;
+export const AI_ASSISTANT_FALLBACK_MODEL = FALLBACK_MODEL_NAME;
 export function isArtworkAssistantConfigured() {
   return Boolean(String(FIREBASE_APPCHECK_SITE_KEY || "").trim());
 }

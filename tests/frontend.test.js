@@ -8,7 +8,7 @@ import { createExhibitionRepository } from "../src/services/localExhibitionRepos
 import { createMockAuthService } from "../src/services/mockAuthService.js";
 import { getGoogleAuthErrorMessage } from "../src/services/firebaseAuthService.js";
 import { createApp } from "../src/app.js";
-import { AI_ASSISTANT_GENERATION_CONFIG, AI_ASSISTANT_MODEL, askArtworkAssistant, buildAssistantPrompt, extractAssistantResponseText, isArtworkAssistantConfigured } from "../src/services/firebaseArtworkAssistant.js";
+import { AI_ASSISTANT_FALLBACK_MODEL, AI_ASSISTANT_GENERATION_CONFIG, AI_ASSISTANT_MODEL, askArtworkAssistant, buildAssistantPrompt, extractAssistantResponseText, generateWithOverloadFallback, isArtworkAssistantConfigured, isGeminiOverloadedError } from "../src/services/firebaseArtworkAssistant.js";
 import { renderApp } from "../src/ui/templates.js";
 
 class MemoryStorage {
@@ -333,6 +333,7 @@ test("Gemini prompt 依作品資料與問答模式產生繁體中文指令，不
 test("Firebase AI Logic 使用低思考等級及足夠輸出額度，並可從 response parts 取得文字", () => {
   assert.equal(isArtworkAssistantConfigured(), true);
   assert.equal(AI_ASSISTANT_MODEL, "gemini-4-hydrogen");
+  assert.equal(AI_ASSISTANT_FALLBACK_MODEL, "gemini-3.8-flash");
   assert.deepEqual(AI_ASSISTANT_GENERATION_CONFIG, {
     maxOutputTokens: 2048,
     temperature: 0.55,
@@ -343,6 +344,38 @@ test("Firebase AI Logic 使用低思考等級及足夠輸出額度，並可從 r
     candidates: [{ content: { parts: [{ text: "內部思考", thought: true }, { text: "作品背景介紹。" }] } }]
   }), "作品背景介紹。");
   assert.equal(extractAssistantResponseText({ text: () => "", candidates: [] }), "");
+});
+
+test("Gemini 過載時會短暫重試並切換備援模型", async () => {
+  const overload = new Error("Gemini Developer API is overloaded [429] GEMINI_DEVELOPER_OVERLOADED");
+  assert.equal(isGeminiOverloadedError(overload), true);
+  assert.equal(isGeminiOverloadedError(new Error("Firebase App Check token is invalid [403]")), false);
+
+  const makeModel = (respond) => ({
+    startChat: ({ history }) => ({ sendMessage: (prompt) => respond({ history, prompt }) })
+  });
+  let primaryCalls = 0;
+  let fallbackCalls = 0;
+  const pauses = [];
+  const response = await generateWithOverloadFallback({
+    model: makeModel(async () => {
+      primaryCalls += 1;
+      throw overload;
+    }),
+    fallbackModel: makeModel(async ({ prompt }) => {
+      fallbackCalls += 1;
+      assert.match(prompt, /繁體中文/);
+      return { response: { text: () => "備援模型回答" } };
+    }),
+    history: [],
+    prompt: "請用繁體中文回答。",
+    pause: async (milliseconds) => pauses.push(milliseconds)
+  });
+
+  assert.equal(response.text(), "備援模型回答");
+  assert.equal(primaryCalls, 2);
+  assert.equal(fallbackCalls, 1);
+  assert.deepEqual(pauses, [800]);
 });
 
 test("介面提供手動建檔、展覽評分心得與三種 AI 問答入口，不顯示辨識流程", () => {

@@ -8,7 +8,7 @@ ArtLens AI 是藝術作品與展覽日記 Web Application。使用者可手動�
 - 作品及展覽 CRUD：目前使用瀏覽器 localStorage／IndexedDB 模擬資料層。
 - 作品與展覽關聯：Artwork 保存 `exhibitionId`；選取展覽會帶入參觀日期、場館及城市，展覽詳情依關聯 ID 群組顯示作品。從作品表單新增展覽後，會帶回表單並自動選取新展覽。
 - 登入：Firebase Authentication Google provider；登入狀態由 Firebase 持續保存與同步。
-- AI 問答：Firebase AI Logic 已啟用，使用 Firebase App Check 的 reCAPTCHA Enterprise provider 呼叫 Gemini。
+- AI 問答：Firebase AI Logic 已啟用，使用 Firebase App Check 的 reCAPTCHA Enterprise provider 呼叫 Gemini；Gemini 4 Hydrogen 遇到暫時過載時會自動短暫重試，必要時改用 Gemini 3.8 Flash。
 - 雲端資料庫：Firestore 尚未接入；目前資料只保存在目前瀏覽器。
 - 部署與版本控制：GitHub repository 與 GitHub Pages。
 
