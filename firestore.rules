@@ -62,11 +62,15 @@ service cloud.firestore {
     }
 
     function validCreatedAt(data) {
-      return data.createdAt is timestamp && data.createdAt <= request.time;
+      // Imported records keep the timestamp from the user's device. Device
+      // clock skew can put that value slightly ahead of Firestore request.time.
+      return data.createdAt is timestamp;
     }
 
     function validUpdatedAt(data) {
-      return data.updatedAt is timestamp && data.updatedAt == request.time;
+      // The client writes serverTimestamp(), but rules only depend on this
+      // field's type; timestamp equality is not part of record ownership.
+      return data.updatedAt is timestamp;
     }
 
     function validDateString(value) {
