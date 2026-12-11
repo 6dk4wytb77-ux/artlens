@@ -149,8 +149,8 @@ service cloud.firestore {
           "id", "ownerUid", "title", "venue", "location", "visitDate", "description", "rating",
           "review", "photos", "createdAt", "updatedAt"
         ]) &&
-        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 300) &&
-        validText(d, "venue", 300) && validText(d, "location", 300) &&
+        d.id == id && uidUnchanged(uid) && validRequiredText(d, "title", 1000) &&
+        validText(d, "venue", 1000) && validText(d, "location", 1000) &&
         validDateString(d.visitDate) && validText(d, "description", 5000) &&
         (d.rating == null || (d.rating is number && d.rating >= 1 && d.rating <= 5 && d.rating % 1 == 0)) &&
         validText(d, "review", 5000) && validPhotoList(d.photos, uid, id) &&

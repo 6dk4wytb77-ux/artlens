@@ -50,7 +50,10 @@ function cleanArtwork(uid, artwork) {
 function cleanExhibition(uid, exhibition) {
   const item = {};
   for (const field of EXHIBITION_FIELDS) {
-    if (field === "rating") item.rating = exhibition.rating == null ? null : Number(exhibition.rating);
+    if (field === "rating") {
+      const rating = exhibition.rating == null || exhibition.rating === "" ? null : Number(exhibition.rating);
+      item.rating = Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null;
+    }
     else item[field] = safeString(exhibition[field], field === "review" || field === "description" ? 5000 : 1000);
   }
   return {
