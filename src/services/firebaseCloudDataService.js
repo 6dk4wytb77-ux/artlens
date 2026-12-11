@@ -96,12 +96,10 @@ export function createFirebaseCloudDataService() {
     if (!bundlePromise) {
       bundlePromise = Promise.all([
         connectFirebase(),
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`),
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore-pipelines.js`).catch(() => null)
-      ]).then(([app, firestore, pipelines]) => ({
+        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`)
+      ]).then(([app, firestore]) => ({
         db: firestore.getFirestore(app, FIRESTORE_DATABASE_ID),
-        firestore,
-        pipelines
+        firestore
       })).catch((error) => {
         bundlePromise = null;
         throw error;
@@ -111,7 +109,7 @@ export function createFirebaseCloudDataService() {
   }
 
   function createRepositories(bundle, localRepositories) {
-    const { db, firestore, pipelines } = bundle;
+    const { db, firestore } = bundle;
     const { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp } = firestore;
     const collectionPath = (uid, name) => collection(db, `users/${uid}/${name}`);
     const documentRef = (uid, name, id) => doc(db, `users/${uid}/${name}/${id}`);
@@ -121,33 +119,21 @@ export function createFirebaseCloudDataService() {
     }
 
     async function listCloud(uid, name, orderField, descending = false) {
-      try {
-        const order = descending
-          ? pipelines.field(orderField).descending()
-          : pipelines.field(orderField).ascending();
-        const snapshot = await pipelines.execute(db.pipeline().collection(`users/${uid}/${name}`).sort(order));
-        const results = Array.isArray(snapshot) ? snapshot : snapshot.results;
-        return results.map((item) => normalizeListRecord(item.data(), item.id));
-      } catch (pipelineError) {
-        // Keep data access working in browsers/projects where Enterprise pipelines are unavailable.
-        try {
-          const snapshot = await getDocs(collectionPath(uid, name));
-          const records = snapshot.docs.map((item) => normalizeListRecord(item.data(), item.id));
-          records.sort((left, right) => {
-            let a = String(left[orderField] || "");
-            let b = String(right[orderField] || "");
-            if (orderField === "targetDate") {
-              a ||= "9999-99-99";
-              b ||= "9999-99-99";
-            }
-            const compared = a.localeCompare(b, orderField === "title" ? "zh-Hant" : "en");
-            return (descending ? -compared : compared) || String(left.id).localeCompare(String(right.id));
-          });
-          return records;
-        } catch (fallbackError) {
-          throw fallbackError || pipelineError;
+      // The gstatic pipeline bundle in the deployed browser does not expose field();
+      // use the standard SDK collection query so account sync does not depend on that API.
+      const snapshot = await getDocs(collectionPath(uid, name));
+      const records = snapshot.docs.map((item) => normalizeListRecord(item.data(), item.id));
+      records.sort((left, right) => {
+        let a = String(left[orderField] || "");
+        let b = String(right[orderField] || "");
+        if (orderField === "targetDate") {
+          a ||= "9999-99-99";
+          b ||= "9999-99-99";
         }
-      }
+        const compared = a.localeCompare(b, orderField === "title" ? "zh-Hant" : "en");
+        return (descending ? -compared : compared) || String(left.id).localeCompare(String(right.id));
+      });
+      return records;
     }
 
     async function getCloud(uid, name, id) {
