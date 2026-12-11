@@ -733,6 +733,7 @@ export class ArtLensApp {
   async saveExhibition(form) {
     if (this.state.saving) return;
     const exhibition = normalizeExhibitionInput(new FormData(form), this.state.draft || {});
+    this.state.draft = exhibition;
     const validation = validateExhibition(exhibition);
     if (!validation.valid) {
       this.state.formError = validation.error;
