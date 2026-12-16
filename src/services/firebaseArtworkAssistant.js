@@ -4,8 +4,9 @@ import { FIREBASE_APPCHECK_SITE_KEY } from "../firebase/firebaseConfig.js";
 const FIREBASE_SDK_VERSION = "13.5.0";
 const MODEL_NAME = "gemini-4-hydrogen";
 const FALLBACK_MODEL_NAME = "gemini-3.8-flash";
+const REQUEST_TIMEOUT_MS = 60_000;
 export const AI_ASSISTANT_GENERATION_CONFIG = Object.freeze({
-  maxOutputTokens: 2048,
+  maxOutputTokens: 1024,
   temperature: 0.55,
   thinkingConfig: Object.freeze({ thinkingLevel: "LOW" })
 });
@@ -80,8 +81,9 @@ async function createAssistant() {
     useLimitedUseAppCheckTokens: true
   });
   const generationConfig = AI_ASSISTANT_GENERATION_CONFIG;
-  const model = aiSdk.getGenerativeModel(ai, { model: MODEL_NAME, generationConfig });
-  const fallbackModel = aiSdk.getGenerativeModel(ai, { model: FALLBACK_MODEL_NAME, generationConfig });
+  const requestOptions = { timeout: REQUEST_TIMEOUT_MS };
+  const model = aiSdk.getGenerativeModel(ai, { model: MODEL_NAME, generationConfig }, requestOptions);
+  const fallbackModel = aiSdk.getGenerativeModel(ai, { model: FALLBACK_MODEL_NAME, generationConfig }, requestOptions);
   return { model, fallbackModel, appCheck };
 }
 
@@ -92,6 +94,13 @@ export function isGeminiOverloadedError(error) {
   return /\b429\b|GEMINI_DEVELOPER_OVERLOADED|(?:Gemini|model|service).{0,40}overloaded/i.test(details);
 }
 
+export function isAssistantTimeoutError(error) {
+  const details = [error?.message, error?.code, error?.status, error?.cause?.message, error?.cause?.code]
+    .filter(Boolean)
+    .join(" ");
+  return /\btimeout\b|timed?\s*out|deadline exceeded|aborterror/i.test(details);
+}
+
 async function sendChatMessage(model, history, prompt) {
   const result = await model.startChat({ history }).sendMessage(prompt);
   return result.response;
@@ -100,30 +109,41 @@ async function sendChatMessage(model, history, prompt) {
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export async function generateWithOverloadFallback({ model, fallbackModel, history, prompt, pause = wait }) {
+  let primaryError;
   try {
     return await sendChatMessage(model, history, prompt);
   } catch (error) {
-    if (!isGeminiOverloadedError(error)) throw error;
+    if (!isGeminiOverloadedError(error) && !isAssistantTimeoutError(error)) throw error;
+    primaryError = error;
   }
 
-  await pause(800);
-  try {
-    return await sendChatMessage(model, history, prompt);
-  } catch (error) {
-    if (!isGeminiOverloadedError(error)) throw error;
+  if (isGeminiOverloadedError(primaryError)) {
+    await pause(800);
+    try {
+      return await sendChatMessage(model, history, prompt);
+    } catch (error) {
+      if (!isGeminiOverloadedError(error) && !isAssistantTimeoutError(error)) throw error;
+      primaryError = error;
+    }
   }
 
   if (fallbackModel) {
     try {
       return await sendChatMessage(fallbackModel, history, prompt);
     } catch (error) {
-      if (!isGeminiOverloadedError(error)) throw error;
+      if (!isGeminiOverloadedError(error) && !isAssistantTimeoutError(error)) throw error;
+      if (isAssistantTimeoutError(error)) {
+        throw new Error("AI 回應逾時，請稍後再試。你的作品資料沒有變更。", { cause: error });
+      }
     }
 
     await pause(800);
     try {
       return await sendChatMessage(fallbackModel, history, prompt);
     } catch (error) {
+      if (isAssistantTimeoutError(error)) {
+        throw new Error("AI 回應逾時，請稍後再試。你的作品資料沒有變更。", { cause: error });
+      }
       if (!isGeminiOverloadedError(error)) throw error;
     }
   }
