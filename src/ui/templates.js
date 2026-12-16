@@ -133,14 +133,21 @@ function renderHome(state) {
 function renderCollection(state) {
   const filters = state.filters || { query: "", visitMonth: "", period: "", style: "" };
   const artworks = state.allArtworks || [];
-  const filtered = state.filteredArtworks || [];
   const styles = [...new Set(artworks.flatMap((item) => item.styles || []))].sort();
   const periods = [...new Set(artworks.map((item) => item.creationPeriod).filter(Boolean))].sort();
-  const empty = artworks.length ? "找不到符合的作品" : "圖鑑還是空的";
-  const help = artworks.length ? "試試清除部分條件，或換個關鍵字搜尋。" : "新增作品時可手動輸入資料，也可選擇上傳圖片。";
   return `<section class="page-heading collection-heading"><div><p class="eyebrow">YOUR ART JOURNAL</p><h1>我的藝術圖鑑</h1><p class="page-lead">每一次遇見作品，都成為日後可尋回的記錄。</p></div><button class="button button-primary add-button" type="button" data-action="new-artwork">${icon("plus")}新增作品</button></section>
     <section class="collection-tools panel" aria-label="搜尋及篩選作品"><label class="search-field">${icon("search")}<input id="collection-query" type="search" placeholder="搜尋作品名稱、藝術家或地點" value="${escapeHtml(filters.query)}" aria-label="搜尋作品名稱、藝術家或地點" /></label><label class="filter-field"><span>參觀月份</span><input id="collection-month" type="month" value="${escapeHtml(filters.visitMonth)}" aria-label="依參觀月份篩選" /></label><label class="filter-field"><span>創作時期</span><select id="collection-period" aria-label="依創作時期篩選"><option value="">全部時期</option>${periods.map((period) => `<option value="${escapeHtml(period)}" ${filters.period === period ? "selected" : ""}>${escapeHtml(period)}</option>`).join("")}</select></label><label class="filter-field"><span>風格</span><select id="collection-style" aria-label="依風格篩選"><option value="">全部風格</option>${styles.map((style) => `<option value="${escapeHtml(style)}" ${filters.style === style ? "selected" : ""}>${escapeHtml(style)}</option>`).join("")}</select></label><button class="clear-filters" type="button" data-action="clear-filters">清除</button></section>
-    <div class="collection-summary"><span>共 ${filtered.length} 件作品</span><span>依收藏時間排序</span></div><section class="artwork-grid collection-grid" aria-live="polite">${filtered.length ? filtered.map(renderArtworkCard).join("") : `<div class="empty-state">${icon("collection")}<h2>${empty}</h2><p>${help}</p>${artworks.length ? '<button class="button button-secondary" data-action="clear-filters" type="button">清除篩選</button>' : '<button class="button button-primary" data-action="new-artwork" type="button">新增作品</button>'}</div>`}</section>`;
+    <div class="collection-summary"><span id="collection-count">共 ${(state.filteredArtworks || []).length} 件作品</span><span>依收藏時間排序</span></div><section id="collection-results" class="artwork-grid collection-grid" aria-live="polite">${renderCollectionResults(state)}</section>`;
+}
+
+export function renderCollectionResults(state) {
+  const artworks = state.allArtworks || [];
+  const filtered = state.filteredArtworks || [];
+  const empty = artworks.length ? "找不到符合的作品" : "圖鑑還是空的";
+  const help = artworks.length ? "試試清除部分條件，或換個關鍵字搜尋。" : "新增作品時可手動輸入資料，也可選擇上傳圖片。";
+  return filtered.length
+    ? filtered.map(renderArtworkCard).join("")
+    : `<div class="empty-state">${icon("collection")}<h2>${empty}</h2><p>${help}</p>${artworks.length ? '<button class="button button-secondary" data-action="clear-filters" type="button">清除篩選</button>' : '<button class="button button-primary" data-action="new-artwork" type="button">新增作品</button>'}</div>`;
 }
 
 function field(label, name, value, options = {}) {

@@ -7,7 +7,7 @@ import { createPlannedExhibitionRepository } from "./services/localPlannedExhibi
 import { createFirebaseCloudDataService } from "./services/firebaseCloudDataService.js";
 import { createFirebaseAuthService, getGoogleAuthErrorMessage } from "./services/firebaseAuthService.js";
 import { askArtworkAssistant, isArtworkAssistantConfigured } from "./services/firebaseArtworkAssistant.js";
-import { renderApp } from "./ui/templates.js";
+import { renderApp, renderCollectionResults } from "./ui/templates.js";
 
 const emptyFilters = () => ({ query: "", visitMonth: "", period: "", style: "" });
 const MAX_EXHIBITION_PHOTOS = 20;
@@ -102,6 +102,7 @@ export class ArtLensApp {
     this.root.addEventListener("click", (event) => this.handleClick(event));
     this.root.addEventListener("change", (event) => this.handleChange(event));
     this.root.addEventListener("input", (event) => this.handleInput(event));
+    this.root.addEventListener("compositionend", (event) => this.handleCompositionEnd(event));
     this.root.addEventListener("submit", (event) => this.handleSubmit(event));
     if (typeof this.authService.onAuthStateChanged === "function") {
       try {
@@ -699,18 +700,29 @@ export class ArtLensApp {
 
   handleInput(event) {
     if (event.target.id === "collection-query") {
-      const position = event.target.selectionStart;
       this.state.filters.query = event.target.value;
+      if (event.isComposing) return;
       this.applyFilters();
-      this.render();
-      const next = this.root.querySelector("#collection-query");
-      next?.focus();
-      if (typeof position === "number") next?.setSelectionRange(position, position);
+      this.renderCollectionResults();
     } else if (event.target.id === "assistant-question") {
       this.state.assistantQuestion = event.target.value;
     } else if (event.target.id === "artwork-lookup-question") {
       this.state.artworkLookupQuestion = event.target.value;
     }
+  }
+
+  handleCompositionEnd(event) {
+    if (event.target.id !== "collection-query") return;
+    this.state.filters.query = event.target.value;
+    this.applyFilters();
+    this.renderCollectionResults();
+  }
+
+  renderCollectionResults() {
+    const count = this.root.querySelector("#collection-count");
+    const results = this.root.querySelector("#collection-results");
+    if (count) count.textContent = `共 ${this.state.filteredArtworks.length} 件作品`;
+    if (results) results.innerHTML = renderCollectionResults(this.state);
   }
 
   readFiltersFromControls() {
