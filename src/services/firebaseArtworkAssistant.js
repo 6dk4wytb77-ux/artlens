@@ -6,9 +6,9 @@ const MODEL_NAME = "gemini-4-hydrogen";
 const FALLBACK_MODEL_NAME = "gemini-3.8-flash";
 const REQUEST_TIMEOUT_MS = 60_000;
 export const AI_ASSISTANT_GENERATION_CONFIG = Object.freeze({
-  maxOutputTokens: 1024,
+  maxOutputTokens: 2048,
   temperature: 0.55,
-  thinkingConfig: Object.freeze({ thinkingLevel: "LOW" })
+  thinkingConfig: Object.freeze({ thinkingLevel: "MINIMAL" })
 });
 let assistantPromise;
 
@@ -29,14 +29,14 @@ export function buildAssistantPrompt({ artwork, mode, question }) {
     ["創作年代／時期", artwork.creationPeriod],
     ["媒材", artwork.medium],
     ["風格", (artwork.styles || []).join("、")],
-    ["使用者填寫的摘要", artwork.summaryZh],
-    ["使用者填寫的詳細介紹", artwork.detailsZh]
+    ["使用者填寫的摘要", String(artwork.summaryZh || "").slice(0, 800)],
+    ["使用者填寫的詳細介紹", String(artwork.detailsZh || "").slice(0, 1600)]
   ].filter(([, value]) => value).map(([label, value]) => `${label}：${value}`).join("\n");
 
   return [
     "你是 ArtLens AI 的藝術導覽助理。請用繁體中文，語氣清楚、親切，避免過度艱深。",
     "根據可確定的藝術史知識回答；使用者提供的作品資料只作上下文，不保證正確。若作品或畫家無法確定，先說明不確定之處，不要捏造年份、事件或來源。",
-    "若能提供可靠的作品或畫家背景，請區分已知事實與合理解讀；回答控制在約 3 至 6 個短段落。",
+    "若能提供可靠的作品或畫家背景，請區分已知事實與合理解讀；回答控制在約 2 至 4 個短段落。",
     `任務：${modes[mode] || modes.question}`,
     `作品資料：\n${context || "使用者尚未填寫作品細節。"}`,
     `使用者問題：${question || "請依所選主題作一段簡明介紹。"}`
@@ -148,6 +148,9 @@ export async function generateWithOverloadFallback({ model, fallbackModel, histo
     }
   }
 
+  if (isAssistantTimeoutError(primaryError)) {
+    throw new Error("AI 回應逾時，請稍後再試。你的作品資料沒有變更。", { cause: primaryError });
+  }
   throw new Error("Gemini 目前服務繁忙，請稍後再試；不需要修改你的問題。");
 }
 
@@ -188,13 +191,23 @@ export async function askArtworkAssistant({ artwork, mode, question, history = [
       pendingQuestion = null;
     }
   }
-  const response = await generateWithOverloadFallback({
+  const prompt = buildAssistantPrompt({ artwork, mode, question });
+  let response = await generateWithOverloadFallback({
     model,
     fallbackModel,
-    history: completedTurns.slice(-10),
-    prompt: buildAssistantPrompt({ artwork, mode, question })
+    history: completedTurns.slice(-4),
+    prompt
   });
-  const answer = extractAssistantResponseText(response);
+  let answer = extractAssistantResponseText(response);
+  if (!answer && response?.candidates?.[0]?.finishReason === "MAX_TOKENS" && fallbackModel) {
+    response = await generateWithOverloadFallback({
+      model: fallbackModel,
+      fallbackModel: null,
+      history: completedTurns.slice(-4),
+      prompt: `${prompt}\n\n請用繁體中文直接回答，控制在 2 個短段落，不延伸內部推理。`
+    });
+    answer = extractAssistantResponseText(response);
+  }
   if (!answer) {
     const blockReason = response.promptFeedback?.blockReason;
     if (blockReason) throw new Error(`Gemini 因安全政策未產生文字（${blockReason}），請修改問題後重試。`);
