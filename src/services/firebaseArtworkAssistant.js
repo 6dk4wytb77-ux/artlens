@@ -8,7 +8,7 @@ const REQUEST_TIMEOUT_MS = 60_000;
 export const AI_ASSISTANT_GENERATION_CONFIG = Object.freeze({
   maxOutputTokens: 2048,
   temperature: 0.55,
-  thinkingConfig: Object.freeze({ thinkingLevel: "MINIMAL" })
+  thinkingConfig: Object.freeze({ thinkingLevel: "LOW" })
 });
 let assistantPromise;
 
